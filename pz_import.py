@@ -104,7 +104,7 @@ def current_paths(name: str) -> list[Path]:
 
 
 def find_archive(name: str) -> Path:
-    require(INBOX.is_dir(), f'Папка не существует: {INBOX}')
+    require(INBOX.is_dir() and not INBOX.is_symlink(), f'Недопустимый каталог импорта: {INBOX}')
     archives = [p for p in INBOX.iterdir() if p.is_file() and not p.is_symlink() and p.name.lower().endswith(SUFFIXES)]
     require(len(archives) == 1, f'В import должен быть ровно 1 архив, найдено {len(archives)}: {[p.name for p in archives]}')
     # The filename may be anything: archive contents are checked against --name.
@@ -214,6 +214,8 @@ def discover(stage: Path, name: str) -> list[tuple[Path, Path]]:
     """Find named files in full or partial archives, including *_player saves."""
     base = stage
     for _ in range(5):
+        if base.name in (name, name + '_player') and not any(archive_dir(base, part) is not None for part in ('Server', 'db', 'Saves', 'Multiplayer')):
+            break
         if any(archive_dir(base, part) is not None for part in ('Server', 'db', 'Saves', 'Multiplayer')):
             break
         children = list(base.iterdir())
@@ -232,7 +234,7 @@ def discover(stage: Path, name: str) -> list[tuple[Path, Path]]:
                 mapping.append((path, DATA / 'Server' / path.name))
 
     dbdir = archive_dir(base, 'db')
-    if dbdir is None and (base.name.casefold() == 'db' or (base / (name + '.db')).is_file()):
+    if dbdir is None and (base.name.casefold() == 'db' or any((base / (name + '.db' + suffix)).exists() for suffix in ('', '-wal', '-shm', '-journal'))):
         dbdir = base
     if dbdir is not None:
         db = dbdir / (name + '.db')
@@ -531,7 +533,11 @@ def main(name: str, *, replace_saves: bool = False, require_manifest: bool = Fal
         install(mapping, replace_saves=replace_saves)
         done('Импортированные файлы добавлены/заменены; остальные сохранены')
         permissions(name, [dst for _, dst in mapping])
-        done('Владелец и ACL настроены')
+        for _, dst in mapping:
+            flags = ('-r', '-w', '-x') if dst.is_dir() else ('-r', '-w')
+            for flag in flags:
+                run(['runuser', '-u', 'zomboid', '--', 'test', flag, str(dst)])
+        done('Владелец и ACL настроены; проверен доступ zomboid')
         for src, dst in mapping:
             require(dst.is_dir() if src.is_dir() else dst.is_file(), f'Не установлен компонент: {dst}')
         verify_installed(DATA, expected, report=note)
