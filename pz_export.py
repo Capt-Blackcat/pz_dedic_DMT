@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
+import json
 import os
 import pwd
 import re
@@ -168,7 +170,10 @@ def collect(name: str) -> list[tuple[Path, str]]:
         require(directory.is_dir() and not directory.is_symlink(), f'Не найден каталог: {directory}')
     require(world.is_dir() and not world.is_symlink(), f'Не найден мир: {world}')
 
-    configs = sorted(p for p in config_dir.iterdir() if p.name.startswith((name + '.', name + '_')))
+    known = [p.stem for p in config_dir.glob('*.ini') if p.stem != name and len(p.stem) > len(name)]
+    configs = sorted(p for p in config_dir.iterdir()
+                     if p.name.startswith((name + '.', name + '_'))
+                     and not any(p.name.startswith((other + '.', other + '_')) for other in known))
     require(any(p.name == name + '.ini' for p in configs), f'Не найден Server/{name}.ini')
     members: list[tuple[Path, str]] = []
     for p in configs:
@@ -262,14 +267,17 @@ def export(name: str) -> Path:
     require(DATA.is_dir() and not DATA.is_symlink(), f'Нет каталога данных: {DATA}')
     require(os.access(BACKUPS, os.W_OK | os.X_OK), f'Нет права записи в {BACKUPS}')
 
-    files = collect(name)
     stop_if_running(name)
-    files = collect(name)  # State may have changed during graceful shutdown.
+    files = collect(name)
+    require(any(arc == f'Server/{name}_SandboxVars.lua' and src.stat().st_size > 0 for src, arc in files),
+            f'Не найден непустой Server/{name}_SandboxVars.lua')
+    require((DATA / 'Server' / f'{name}.ini').stat().st_size > 0, 'Пустой INI')
     check_sqlite(DATA / 'db' / f'{name}.db')
     player_db = DATA / 'Saves' / 'Multiplayer' / name / 'players.db'
     if player_db.is_file():
         check_sqlite(player_db)
     print('[OK] Базы SQLite проверены')
+    files = collect(name)  # Re-scan after SQLite has closed its read-only connection.
 
     stamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
     filename = f'{name}_{stamp}.tar.gz'
@@ -279,6 +287,16 @@ def export(name: str) -> Path:
         serial += 1
     result = BACKUPS / filename
     temp_path: Path | None = None
+    expected = {arcname: (source.stat().st_size, sha256(source))
+                for source, arcname in files if source.is_file()}
+    components = ['configs', 'database', 'world']
+    if any(key.startswith(f'Saves/Multiplayer/{name}_player/') for key in expected):
+        components.append('players')
+    manifest = json.dumps({'format_version': 1, 'server': name, 'mode': 'full',
+                           'components': components,
+                           'files': [{'path': key, 'size': size, 'sha256': digest}
+                                     for key, (size, digest) in sorted(expected.items())]},
+                          ensure_ascii=False, indent=2).encode('utf-8')
 
     try:
         with tempfile.NamedTemporaryFile(prefix=f'.pz-export-{name}-', suffix='.part', dir=BACKUPS,
@@ -287,13 +305,15 @@ def export(name: str) -> Path:
             with tarfile.open(fileobj=temp, mode='w:gz', compresslevel=6) as tar:
                 for source, arcname in files:
                     tar.add(source, arcname=arcname, recursive=False)
+                info = tarfile.TarInfo('manifest.json')
+                info.size = len(manifest)
+                info.mode = 0o644
+                tar.addfile(info, io.BytesIO(manifest))
             temp.flush()
             os.fsync(temp.fileno())
 
-        expected = {arcname: (source.stat().st_size, sha256(source))
-                    for source, arcname in files if source.is_file()}
-        verify_archive(temp_path, expected)
-        print(f'[OK] Проверено файлов: {len(expected)} (SHA-256 + gzip)')
+        verify_archive(temp_path, {**expected, 'manifest.json': (len(manifest), hashlib.sha256(manifest).hexdigest())})
+        print(f'[OK] Проверено файлов: {len(expected)} (SHA-256 + gzip + manifest.json)')
 
         owner = pwd.getpwnam('zomboid')
         os.chown(temp_path, owner.pw_uid, owner.pw_gid)
