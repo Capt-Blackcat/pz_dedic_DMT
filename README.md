@@ -26,8 +26,9 @@ curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/hea
 
 ```bash
 sudo tail -n 60 /root/deploy.log
-sudo passwd pidor1
-sudo passwd pidor2
+```
+```bash
+sudo passwd user
 ```
 
 Команды pz-start, pz-import и pz-export устанавливаются автоматически и доступны обоим операторам.
