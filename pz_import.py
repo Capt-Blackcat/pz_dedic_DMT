@@ -175,7 +175,7 @@ def safe_extract_external(archive: Path, target: Path) -> None:
 
     # An SFTP upload can be mode 600 and owned by an operator. Copy it into a
     # private staging folder accessible by the unprivileged extractor.
-    run(['setfacl', '-m', 'u:zomboid:--x', str(INBOX)])
+    # Do not reduce existing access to the import directory.
     import pwd
     account = pwd.getpwnam('zomboid')
     private_copy = target.parent / '.source_archive'
@@ -290,7 +290,7 @@ def backup(name: str, paths: list[Path]) -> Path:
     BACKUPS.mkdir(parents=True, exist_ok=True)
     os.chmod(BACKUPS, 0o750)
     run(['chown', 'zomboid:zomboid', str(BACKUPS)])
-    run(['setfacl', '-m', 'u:pidor1:r-x,u:pidor2:r-x', str(BACKUPS)])
+    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx', str(BACKUPS)])
     stamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
     out = BACKUPS / f'{name}_{stamp}.tar.gz'
     suffix = 2
@@ -307,7 +307,7 @@ def backup(name: str, paths: list[Path]) -> Path:
         require(len(tar.getmembers()) > 0, 'Создан пустой архив резервной копии')
     run(['chown', 'zomboid:zomboid', str(out)])
     os.chmod(out, 0o640)
-    run(['setfacl', '-m', 'u:pidor1:r--,u:pidor2:r--', str(out)])
+    run(['setfacl', '-m', 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-', str(out)])
     return out
 
 
@@ -337,6 +337,7 @@ def permissions(name: str, paths: list[Path] | None = None) -> None:
     require(bool(paths), 'Нет установленных файлов для назначения прав')
     for p in paths:
         run(['chown', '-R', 'zomboid:zomboid', str(p)])
+        run(['chmod', '-R', 'u+rwX', str(p)])
         if p.is_dir():
             run(['setfacl', '-R', '-m', 'u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX,m::rwx', str(p)])
             run(['find', str(p), '-type', 'd', '-exec', 'setfacl', '-m', 'd:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx,d:m::rwx', '{}', '+'])
@@ -344,10 +345,12 @@ def permissions(name: str, paths: list[Path] | None = None) -> None:
             run(['setfacl', '-m', 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-,m::rw-', str(p)])
     for directory in (DATA / 'Server', DATA / 'db', DATA / 'Saves', DATA / 'Saves' / 'Multiplayer'):
         if directory.is_dir():
+            run(['chown', 'zomboid:zomboid', str(directory)])
+            run(['chmod', 'u+rwx', str(directory)])
             run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,m::rwx', str(directory)])
             run(['setfacl', '-m', 'd:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx,d:m::rwx', str(directory)])
-    run(['setfacl', '-m', 'u:pidor1:r-x,u:pidor2:r-x', str(HOME)])
-    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,m::rwx', str(DATA)])
+    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx', str(HOME)])
+    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx', str(DATA)])
 
 
 def read_cmdline(pid: int) -> list[str]:
