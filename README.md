@@ -10,7 +10,7 @@
 ```
 #!/bin/sh
 apt-get update && apt-get install -y curl
-curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/deploy_zomboid.sh -o /tmp/deploy_zomboid.sh && bash /tmp/deploy_zomboid.sh
+curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/deploy_zomboid.sh -o $HOME/deploy_zomboid.sh && bash $HOME/deploy_zomboid.sh
 ```
 ---
 # 1. Сразу после завершения деплоя обязательно проверь результат отдельной командой:
@@ -18,12 +18,12 @@ curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/hea
 sudo tail -n 60 /root/deploy.log
 ```
 
-В конце лога должен быть блок ИТОГ: проверь, что в Не удалось указано (нет). Деплой перенаправляет вывод в /root/deploy.log, поэтому отсутствие текста в терминале не означает ошибку или успех. Сервер игры после деплоя не запускается автоматически; zomboid.service предназначен только для servertest.
+В конце лога должен быть блок ИТОГ: проверь, что в Не удалось указано (нет). Деплой перенаправляет вывод в /root/deploy.log, поэтому отсутствие текста в терминале не означает ошибку или успех. Сервер игры после деплоя не запускается автоматически; автозапуск systemd отключён, zomboid.service предназначен только для servertest.
 
 # 2. Импорт / восстановление мира:
 Cначала загрузить архив через WinSCP в /home/zomboid/import/ (там должен быть ровно один архив), затем:
 ```
-curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_import.py -o /tmp/pz_import.py && sudo python3 /tmp/pz_import.py --name ivent
+curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_import.py -o $HOME/pz_import.py && sudo python3 $HOME/pz_import.py --name ivent
 ```
 Имя `--name` указывает, **какому серверу принадлежат файлы внутри архива**. Имя самого архива может быть любым (например, `vzaperti.zip` или `players-only.zip`). В `/home/zomboid/import/` должен находиться ровно один архив.
 
@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/hea
 По умолчанию файлы из архива **добавляются или заменяют одноимённые**. Остальные файлы, настройки и миры сохраняются. Если требуется **полностью заменить папки сохранений, которые есть в архиве**, добавь флаг `--replace-saves`:
 
 ```bash
-sudo python3 /tmp/pz_import.py --name ivent --replace-saves
+sudo python3 $HOME/pz_import.py --name ivent --replace-saves
 ```
 
 Перед заменой существующих компонентов создаётся бэкап в `/home/zomboid/backup/`; при ошибке импортёр пытается откатить **только затронутые компоненты**. При замене `.db` старые `-wal/-shm/-journal`, отсутствующие в архиве, удаляются после бэкапа. После успеха удаляется только использованный архив, другие файлы в `import/` не затрагиваются.
@@ -40,7 +40,7 @@ sudo python3 /tmp/pz_import.py --name ivent --replace-saves
 ---
 # 3. Экспорт мира в бэкап:
 ```
-curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_export.py -o /tmp/pz_export.py && sudo python3 /tmp/pz_export.py --name ivent
+curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_export.py -o $HOME/pz_export.py && sudo python3 $HOME/pz_export.py --name ivent
 ```
 ---
 # Запуск
@@ -52,12 +52,23 @@ sudo curl -fL https://github.com/zed-0xff/ZombieBuddy/releases/download/v2.3.4/Z
 
 ### Первичный запуск сервера PZ (деплой или свежий импорт):
 ```
-curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_start.py -o /tmp/pz_start.py && sudo python3 /tmp/pz_start.py --name ivent
+curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_start.py -o $HOME/pz_start.py && sudo python3 $HOME/pz_start.py --name ivent
 ```
+
+### Ручное назначение портов (например, 16291/16292):
+```bash
+sudo python3 "$HOME/pz_start.py" --name ivent --port 16291
+```
+### Исправление доступа после ручной загрузки файлов через WinSCP или распаковки:
+Перед исправлением останови сервер. Команды не меняют владельцев и не удаляют данные.
+```bash
+sudo setfacl -R -P -m u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX /home/zomboid && sudo find /home/zomboid -type d -exec setfacl -m d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx {} +
+```
+Новые объекты наследуют ACL, но режим создания файла (например 0600) и последующий chmod могут ограничить эффективные права. При ошибке запуска проверь права от имени zomboid. Лог запуска через Screen: `/home/zomboid/Zomboid/ivent-startup.log`.
 
 ### Последующие запуски:
 ```
-sudo python3 /tmp/pz_start.py --name ivent
+sudo python3 $HOME/pz_start.py --name ivent
 ```
 ### Перевод в фон:
 ```
@@ -84,7 +95,7 @@ sudo -u zomboid screen -ls
 ├── import/                    # Один входящий архив; очищается после успешного импорта
 └── backup/                    # Архивы экспорта и бэкапы перед заменой; сохраняются
 ```
-В архиве сохраняется относительная структура Server/, db/, Saves/Multiplayer/. Для импорта все три части обязательны. Поддержка частичного переноса будет позже при необходимости. Формат экспорта: .tar.gz; ZIP/TAR/RAR/7Z в импортёре предусмотрены при наличии внешних утилит для RAR/7Z. Экспорт включает `Saves/Multiplayer/<имя>_player/`, если эта папка существует.
+В архиве сохраняется относительная структура Server/, db/, Saves/Multiplayer/. Для импорта достаточно хотя бы одного поддерживаемого компонента. Формат экспорта: .tar.gz; ZIP/TAR/RAR/7Z в импортёре предусмотрены при наличии внешних утилит для RAR/7Z. Экспорт включает `Saves/Multiplayer/<имя>_player/`, если эта папка существует.
 Что делают скрипты
 - Deploy: зависимости, пользователи zomboid, pidor1, pidor2, ACL, SteamCMD, сервер, UFW/Fail2ban, каталоги import и backup. Создаёт zomboid.service только для servertest; автоматически сервер не запускает. Лог: /root/deploy.log.
 - Start: запускает выбранный мир через GNU Screen и управляет его UDP-портами.
@@ -93,4 +104,4 @@ sudo -u zomboid screen -ls
 При отказе n операция отменяется. quit/systemd используется перед резервным SIGTERM; чужие миры останавливать нельзя.
 
 ---
-Остановка сервера в импорте/экспорте требует sudo; после выполнения запуск вручную. systemctl start zomboid запускает только servertest, не ivent. После первого деплоя смени временные пароли операторов: sudo passwd pidor1 и sudo passwd pidor2. Перед импортом сохрани исходный архив: после успешного выполнения импортёр удалит его из `import/`.
+Для проверки чистого сервера: `sudo systemctl start zomboid` и `sudo journalctl -u zomboid -f`. Остановка сервера в импорте/экспорте требует sudo; после выполнения запуск вручную. systemctl start zomboid запускает только servertest, не ivent. После первого деплоя смени временные пароли операторов: sudo passwd pidor1 и sudo passwd pidor2. Перед импортом сохрани исходный архив: после успешного выполнения импортёр удалит его из `import/`.
