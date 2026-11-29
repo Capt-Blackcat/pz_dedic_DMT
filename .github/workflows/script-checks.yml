@@ -1,0 +1,36 @@
+name: Script checks
+
+on:
+  push:
+    branches:
+      - main
+      - 'fix/**'
+      - 'feature/**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Check shell syntax
+        run: bash -n deploy_zomboid.sh
+      - name: Compile Python scripts
+        run: python -m py_compile pz_import.py pz_validation.py pz_export.py pz_start.py
+      - name: Run regression tests
+        run: python -m unittest discover -s tests -v
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Export and verify fixture with Windows PowerShell 5.1
+        run: python tests/windows_export_smoke.py
