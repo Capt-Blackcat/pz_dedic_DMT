@@ -204,6 +204,27 @@ class PartialImportTests(unittest.TestCase):
         self.assertEqual(old.read_text(), 'old')
         self.assertTrue((imp.INBOX / 'partial.zip').exists())
 
+    def test_linux_export_manifest_roundtrip(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'Zomboid'
+            backups = Path(tmp) / 'backup'
+            backups.mkdir()
+            for key, value in self.full_members().items():
+                path = source / key
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(value.encode() if isinstance(value, str) else value)
+            with patch.object(exp, 'DATA', source), patch.object(exp, 'BACKUPS', backups), \
+                    patch.object(exp, 'stop_if_running'), patch.object(exp, 'set_acl'), \
+                    patch.object(exp.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=0, pw_gid=0)), \
+                    patch.object(exp.os, 'chown'):
+                archive = exp.export('vzaperti')
+            with tarfile.open(archive, 'r:gz') as tar:
+                self.assertIn('manifest.json', tar.getnames())
+            (imp.INBOX / archive.name).write_bytes(archive.read_bytes())
+            imp.main('vzaperti', require_full=True, require_manifest=True)
+            self.assertEqual((imp.DATA / 'Saves/Multiplayer/vzaperti/map.bin').read_text(), 'map')
+
     def test_traversal_is_rejected(self):
         self.archive({'../outside': 'unsafe'})
         with self.assertRaises(imp.ImportFailure):
