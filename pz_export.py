@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export one Project Zomboid server to /home/zomboid/backup as .tar.gz.
 
-Usage: sudo python3 pz_export.py --name ivent
+Usage: sudo python3 pz_export.py --name event
 The archive includes Server/, db/, Saves/Multiplayer/NAME and optional NAME_player.
 """
 from __future__ import annotations
@@ -347,7 +347,7 @@ def export(name: str) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--name', required=True, help='Имя сервера: ivent')
+    parser.add_argument('--name', required=True, help='Имя сервера: event')
     args = parser.parse_args()
     try:
         export(args.name)

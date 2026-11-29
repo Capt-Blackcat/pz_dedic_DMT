@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Start a named Project Zomboid world in GNU screen with persistent, non-conflicting UDP ports.
 
-Usage: sudo python3 pz_start.py --name ivent
-Attach: sudo -u zomboid screen -r ivent
+Usage: sudo python3 pz_start.py --name event
+Attach: sudo -u zomboid screen -r event
 Detach: Ctrl+A, D
 
 The deploy-managed servertest service is deliberately left untouched.
@@ -387,7 +387,7 @@ def start(name: str, requested_port: int | None = None) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--name', required=True, help='Имя мира, например ivent')
+    parser.add_argument('--name', required=True, help='Имя мира, например event')
     parser.add_argument('--port', type=int, help='Основной UDP-порт; второй порт +1')
     args = parser.parse_args()
     try:

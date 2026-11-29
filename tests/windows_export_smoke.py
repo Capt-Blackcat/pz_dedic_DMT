@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = 'ivent'
+NAME = 'event'
 
 
 def write(root: Path, path: str, content: bytes) -> None:
@@ -60,19 +60,19 @@ def main() -> None:
         root = Path(tmp)
         source = root / 'Zomboid'
         files = {
-            'Server/ivent.ini': b'Mods=\nWorkshopItems=\n',
-            'Server/ivent_SandboxVars.lua': b'SandboxVars = {}',
-            'Server/ivent_spawnregions.lua': b'return {}',
-            'Saves/Multiplayer/ivent/map.bin': b'map',
-            'Saves/Multiplayer/ivent/new/nested/chunk.bin': b'chunk',
-            'Saves/Multiplayer/ivent_player/players.bin': b'player',
+            'Server/event.ini': b'Mods=\nWorkshopItems=\n',
+            'Server/event_SandboxVars.lua': b'SandboxVars = {}',
+            'Server/event_spawnregions.lua': b'return {}',
+            'Saves/Multiplayer/event/map.bin': b'map',
+            'Saves/Multiplayer/event/new/nested/chunk.bin': b'chunk',
+            'Saves/Multiplayer/event_player/players.bin': b'player',
         }
         for key, value in files.items():
             write(source, key, value)
-        write(source, 'Server/ivent_other.ini', b'other server')
-        write(source, 'Server/ivent_other_SandboxVars.lua', b'other sandbox')
-        write(source, 'Saves/Multiplayer/ivent_other/map.bin', b'other world')
-        db = source / 'db/ivent.db'
+        write(source, 'Server/event_other.ini', b'other server')
+        write(source, 'Server/event_other_SandboxVars.lua', b'other sandbox')
+        write(source, 'Saves/Multiplayer/event_other/map.bin', b'other world')
+        db = source / 'db/event.db'
         db.parent.mkdir()
         conn = sqlite3.connect(db)
         try:
@@ -80,13 +80,13 @@ def main() -> None:
             conn.commit()
         finally:
             conn.close()
-        all_files = set(files) | {'db/ivent.db'}
+        all_files = set(files) | {'db/event.db'}
         archive = export(source, root / 'full')
         verify(archive, source, 'full', {'configs', 'database', 'world', 'players'}, all_files)
         archive = export(source, root / 'partial', '-ConfigsOnly', '-DatabaseOnly')
         verify(archive, source, 'partial', {'configs', 'database'},
                {key for key in all_files if key.startswith(('Server/', 'db/'))})
-        (source / 'Server/ivent_SandboxVars.lua').unlink()
+        (source / 'Server/event_SandboxVars.lua').unlink()
         export(source, root / 'incomplete', expect_ok=False)
     print('Windows PowerShell export smoke tests passed')
 

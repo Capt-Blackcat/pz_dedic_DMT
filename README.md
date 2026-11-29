@@ -4,7 +4,7 @@
 
 Ubuntu/Debian VPS · Windows 10/11
 
-**ivent** — имя сервера во всех примерах. Замени на своё.
+**event** — имя сервера во всех примерах. Замени на своё.
 
 [Краткая инструкция](#краткая-инструкция) · [Подробное описание](#подробное-описание)
 
@@ -53,7 +53,7 @@ sudo pz-tools-update
 
 ```powershell
 Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_export_local.ps1" -OutFile "$env:USERPROFILE\pz_export_local.ps1"
-powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\pz_export_local.ps1" -Name ivent -Output "$env:USERPROFILE"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\pz_export_local.ps1" -Name event -Output "$env:USERPROFILE"
 ```
 
 **Откуда:** %USERPROFILE%\Zomboid.  
@@ -61,11 +61,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\pz_export_
 
 | Флаг | Назначение |
 |---|---|
-| -Name ivent | Имя сервера (обязательно) |
+| -Name event | Имя сервера (обязательно) |
 | -ConfigsOnly | Только конфиги |
 | -DatabaseOnly | База аккаунтов и журналы SQLite |
 | -WorldOnly | Вся папка мира |
-| -PlayersOnly | Только папка ivent_player |
+| -PlayersOnly | Только папка event_player |
 | -Source "D:\Zomboid" | Другой каталог данных |
 | -Output "D:\Backups" | Каталог архива (по умолчанию текущий) |
 
@@ -76,12 +76,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\pz_export_
 В /home/zomboid/import/ должен быть **ровно один архив**. Имя архива произвольное.
 
 ```bash
-sudo pz-import --name ivent
+sudo pz-import --name event
 ```
 
 | Флаг | Назначение |
 |---|---|
-| --name ivent | Имя мира внутри архива (обязательно) |
+| --name event | Имя мира внутри архива (обязательно) |
 | --verify-only | Проверка без остановки сервера и импорта |
 | --require-full | Требовать полный комплект критических файлов |
 | --require-manifest | Требовать манифест с исходными SHA-256 |
@@ -90,7 +90,7 @@ sudo pz-import --name ivent
 По умолчанию файлы объединяются. Для строгой проверки полного архива:
 
 ```bash
-sudo pz-import --name ivent --require-full --require-manifest --verify-only
+sudo pz-import --name event --require-full --require-manifest --verify-only
 ```
 
 Убери --verify-only для импорта. Добавь --replace-saves, если старые файлы мира не нужны.
@@ -100,10 +100,10 @@ sudo pz-import --name ivent --require-full --require-manifest --verify-only
 ## 3. Экспорт с VPS
 
 ```bash
-sudo pz-export --name ivent
+sudo pz-export --name event
 ```
 
-Флаг: --name ivent. Результат: TAR.GZ в /home/zomboid/backup/.
+Флаг: --name event. Результат: TAR.GZ в /home/zomboid/backup/.
 
 ## 4. Запуск сервера
 
@@ -119,12 +119,12 @@ sudo curl -fL https://github.com/zed-0xff/ZombieBuddy/releases/download/v2.3.4/Z
 </details>
 
 ```bash
-sudo pz-start --name ivent
+sudo pz-start --name event
 ```
 
 | Флаг | Назначение |
 |---|---|
-| --name ivent | Имя сервера (обязательно) |
+| --name event | Имя сервера (обязательно) |
 | --port 16291 | Ручной выбор UDP-портов 16291/16292 |
 
 Без --port используется сохранённая свободная пара, допустимые порты из INI или первая свободная пара 16271/16272, 16281/16282, 16291/16292 и далее. 16261/16262 зарезервированы для servertest. Остановленные миры сохраняют резерв; полностью удалённые миры освобождают порты автоматически.
@@ -132,9 +132,9 @@ sudo pz-start --name ivent
 ### Консоль и логи
 
 ```bash
-sudo -u zomboid screen -r ivent
+sudo -u zomboid screen -r event
 sudo -u zomboid screen -ls
-sudo tail -f /home/zomboid/Zomboid/ivent-startup.log
+sudo tail -f /home/zomboid/Zomboid/event-startup.log
 ```
 
 - Ctrl+A, затем D — отсоединиться от консоли.
@@ -161,12 +161,12 @@ sudo systemctl stop zomboid
 │   └── steamapps/workshop/content/108600/
 ├── Zomboid/
 │   ├── Server/                     # INI, Lua
-│   ├── db/ivent.db                 # Аккаунты
+│   ├── db/event.db                 # Аккаунты
 │   ├── Saves/Multiplayer/
-│   │   ├── ivent/                  # Мир
-│   │   └── ivent_player/           # При наличии
+│   │   ├── event/                  # Мир
+│   │   └── event_player/           # При наличии
 │   ├── Logs/
-│   └── ivent-startup.log
+│   └── event-startup.log
 ├── import/                         # Входящий архив
 └── backup/                         # Экспорт и резервные копии
 ```
@@ -195,10 +195,10 @@ Windows-экспортёр работает через PowerShell 5.1 без Pyt
 
 Критический комплект полного переноса:
 
-- Server/ivent.ini и Server/ivent_SandboxVars.lua.
-- db/ivent.db и журналы при наличии.
-- Непустая Saves/Multiplayer/ivent/.
-- ivent_player/ при наличии и с файлами.
+- Server/event.ini и Server/event_SandboxVars.lua.
+- db/event.db и журналы при наличии.
+- Непустая Saves/Multiplayer/event/.
+- event_player/ при наличии и с файлами.
 
 Linux-экспортёр проверяет SQLite на временных копиях. Не перепаковывай архивы и не изменяй manifest.json.
 
@@ -231,9 +231,9 @@ sudo setfacl -R -P -m u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX /home/zomboid && s
 Проверка:
 
 ```bash
-sudo -u zomboid test -r /home/zomboid/Zomboid/Server/ivent_SandboxVars.lua && echo "SandboxVars READ OK"
+sudo -u zomboid test -r /home/zomboid/Zomboid/Server/event_SandboxVars.lua && echo "SandboxVars READ OK"
 sudo -u zomboid test -w /home/zomboid/Zomboid/db && echo "DB DIR WRITE OK"
-getfacl /home/zomboid/Zomboid/Server/ivent_SandboxVars.lua
+getfacl /home/zomboid/Zomboid/Server/event_SandboxVars.lua
 ```
 
 Лог деплоя в реальном времени:
@@ -246,8 +246,8 @@ sudo tail -f /root/deploy.log
 
 ```bash
 set -o pipefail
-sudo pz-import --name ivent 2>&1 | tee "$HOME/pz-import-ivent.log"
-sudo pz-export --name ivent 2>&1 | tee "$HOME/pz-export-ivent.log"
+sudo pz-import --name event 2>&1 | tee "$HOME/pz-import-event.log"
+sudo pz-export --name event 2>&1 | tee "$HOME/pz-export-event.log"
 ```
 
 </details>

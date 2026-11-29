@@ -371,7 +371,7 @@ if [[ -f "$SERVER_DIR/steamapps/appmanifest_380870.acf" ]]; then
         "$SERVER_DIR/steamapps/appmanifest_380870.acf"
 fi
 printf 'Профиль запуска: servertest; каталог данных: /home/zomboid/Zomboid\n'
-printf 'Запуск мира: sudo pz-start --name ivent\n'
+printf 'Запуск мира: sudo pz-start --name event\n'
 printf 'Тестовый сервер: systemctl start zomboid\n'
 printf 'Логи:    journalctl -u zomboid -f   (ждите строку "SERVER STARTED")\n'
 printf 'Пароль админа: %s\n' "$ENV_FILE"

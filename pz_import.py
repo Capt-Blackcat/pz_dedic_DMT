@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Import full or partial Project Zomboid data with backup and rollback.
 
-Usage: sudo python3 pz_import.py --name ivent
+Usage: sudo python3 pz_import.py --name event
 For running servers, supports a GNU screen session owning the target process,
 or a matching systemd unit pz-NAME.service / zomboid.service.
 If the session cannot be identified, the import aborts without changing data.
@@ -562,7 +562,7 @@ def main(name: str, *, replace_saves: bool = False, require_manifest: bool = Fal
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--name', required=True, help='Имя сервера, например ivent')
+    parser.add_argument('--name', required=True, help='Имя сервера, например event')
     parser.add_argument('--replace-saves', action='store_true', help='Полностью заменить только папки мира/игроков из архива')
     parser.add_argument('--require-manifest', action='store_true', help='Требовать manifest.json и SHA-256 исходных файлов')
     parser.add_argument('--require-full', action='store_true', help='Требовать полный комплект критических компонентов')
