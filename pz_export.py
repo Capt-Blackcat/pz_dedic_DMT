@@ -13,6 +13,7 @@ import json
 import os
 import pwd
 import re
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -193,7 +194,8 @@ def collect(name: str) -> list[tuple[Path, str]]:
     save_folders = [world]
     if player.exists() or player.is_symlink():
         require(player.is_dir() and not player.is_symlink(), f'Недопустимая папка игроков: {player}')
-        save_folders.append(player)
+        if any(player.iterdir()):
+            save_folders.append(player)
     for folder in save_folders:
         members.append((folder, folder.relative_to(DATA).as_posix()))
         for current, dirs, files in os.walk(folder, followlinks=False):
@@ -213,16 +215,26 @@ def collect(name: str) -> list[tuple[Path, str]]:
 
 
 def check_sqlite(path: Path) -> None:
-    try:
-        # The server has already stopped. Read-only mode avoids writing to its database.
-        conn = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=20)
+    # Check a private copy to avoid creating root-owned SQLite sidecars in game data.
+    with tempfile.TemporaryDirectory(prefix='pz-export-db-') as folder:
+        copy = Path(folder) / path.name
+        shutil.copyfile(path, copy)
+        for suffix in ('-wal', '-shm', '-journal'):
+            source = path.with_name(path.name + suffix)
+            if source.exists():
+                safe_file(source)
+                shutil.copyfile(source, copy.with_name(copy.name + suffix))
+        with copy.open('rb') as stream:
+            require(stream.read(16) == b'SQLite format 3\x00', f'Неверный заголовок SQLite: {path}')
         try:
-            result = conn.execute('PRAGMA quick_check').fetchall()
-        finally:
-            conn.close()
-        require(result == [('ok',)], f'Повреждена SQLite-база: {path}')
-    except sqlite3.Error as exc:
-        raise ExportError(f'Ошибка SQLite ({path}): {exc}') from exc
+            conn = sqlite3.connect(copy, timeout=20)
+            try:
+                result = conn.execute('PRAGMA quick_check').fetchall()
+            finally:
+                conn.close()
+            require(result == [('ok',)], f'Повреждена SQLite-база: {path}')
+        except sqlite3.Error as exc:
+            raise ExportError(f'Ошибка SQLite ({path}): {exc}') from exc
 
 
 def sha256(path: Path) -> str:
@@ -272,12 +284,10 @@ def export(name: str) -> Path:
     require(any(arc == f'Server/{name}_SandboxVars.lua' and src.stat().st_size > 0 for src, arc in files),
             f'Не найден непустой Server/{name}_SandboxVars.lua')
     require((DATA / 'Server' / f'{name}.ini').stat().st_size > 0, 'Пустой INI')
-    check_sqlite(DATA / 'db' / f'{name}.db')
-    player_db = DATA / 'Saves' / 'Multiplayer' / name / 'players.db'
-    if player_db.is_file():
-        check_sqlite(player_db)
-    print('[OK] Базы SQLite проверены')
-    files = collect(name)  # Re-scan after SQLite has closed its read-only connection.
+    for source, arcname in files:
+        if source.is_file() and (arcname == f'db/{name}.db' or source.name in ('players.db', 'vehicles.db')):
+            check_sqlite(source)
+    print('[OK] Базы SQLite проверены на временных копиях')
 
     stamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
     filename = f'{name}_{stamp}.tar.gz'
