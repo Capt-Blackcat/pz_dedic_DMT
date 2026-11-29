@@ -1,12 +1,20 @@
-# Warning: 100% human-debugged AI slop. Tested on real servers.
+# Project Zomboid Dedicated
 
-# Project Zomboid Dedicated: deploy / import / export / start
+> Warning: 100% human-debugged AI slop. Tested on real servers.
 
-Набор скриптов для Ubuntu/Debian VPS и Windows 10/11. Примеры используют имя сервера **ivent**; замени его на имя своего мира. Команды GitHub ниже используют main после merge рабочей ветки. Для тестирования до merge замени в URL refs/heads/main на refs/heads/fix/server-permissions-and-launch (включая оба файла импортёра).
+Ubuntu/Debian VPS · Windows 10/11
 
-## Быстрый запуск
+**ivent** — имя сервера во всех примерах. Замени на своё.
 
-### Деплой VPS в поле Post-install скрипт при заказе
+[Краткая инструкция](#краткая-инструкция) · [Подробное описание](#подробное-описание)
+
+> До merge для тестирования замени refs/heads/main в URL на refs/heads/fix/server-permissions-and-launch.
+
+# Краткая инструкция
+
+## 1. Деплой VPS
+
+В поле **Post-install скрипт** при заказе:
 
 ```bash
 #!/bin/sh
@@ -14,173 +22,117 @@ apt-get update && apt-get install -y curl
 curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/deploy_zomboid.sh -o "$HOME/deploy_zomboid.sh" && bash "$HOME/deploy_zomboid.sh"
 ```
 
-Деплой выполняется от root. Сервер игры автоматически не запускается.
-
-## 1. Проверка деплоя
+Проверка результата и смена временных паролей:
 
 ```bash
 sudo tail -n 60 /root/deploy.log
-```
-
-В конце должен быть блок ИТОГ, в разделе «Не удалось» — (нет). Для наблюдения за скачиванием SteamCMD:
-
-```bash
-sudo tail -f /root/deploy.log
-```
-
-Вывод записывается в лог, поэтому тишина в первой SSH-сессии не означает зависание. Если VPS перезагрузился во время установки, повторно скачай и запусти деплой. SteamCMD повторно проверит установленные файлы. Не выполняй повторный деплой поверх работающего игрового сервера.
-
-После первого деплоя обязательно смени временные пароли обоих операторов:
-
-```bash
 sudo passwd pidor1
 sudo passwd pidor2
 ```
 
-## 2. Экспорт локального мира (Windows 10/11)
+## 2. Экспорт мира с Windows
 
-Закрой Project Zomboid и останови локальный сервер. Открой PowerShell от своего обычного пользователя. Python не нужен: используется Windows PowerShell 5.1.
+Останови локальный сервер. Выполни в PowerShell:
 
 ```powershell
 Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_export_local.ps1" -OutFile "$env:USERPROFILE\pz_export_local.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\pz_export_local.ps1" -Name ivent -Output "$env:USERPROFILE"
 ```
 
-Готовый ZIP появится в домашней папке Windows, например ivent_2026-11-29_14-30-00.zip. Исходные сохранения не удаляются и не перемещаются. Скрипт автоматически собирает конфиги, базу, весь каталог мира и _player при наличии. Новые файлы внутри этих каталогов включаются без изменения скрипта; изменение расположения каталогов в самой игре может потребовать обновления инструмента.
+**Откуда:** %USERPROFILE%\Zomboid.  
+**Куда:** ZIP в домашней папке Windows. Загрузи его через WinSCP в /home/zomboid/import/.
 
-Скрипт записывает пути, размеры и SHA-256 каждого файла в manifest.json и повторно проверяет готовый ZIP перед публикацией. Для полного экспорта обязательны непустые ivent.ini, ivent_SandboxVars.lua, ivent.db и непустая папка мира. Опциональная папка _player включается, если существует и содержит файлы.
+| Флаг | Назначение |
+|---|---|
+| -Name ivent | Имя сервера (обязательно) |
+| -ConfigsOnly | Только конфиги |
+| -DatabaseOnly | База аккаунтов и журналы SQLite |
+| -WorldOnly | Вся папка мира |
+| -PlayersOnly | Только папка ivent_player |
+| -Source "D:\Zomboid" | Другой каталог данных |
+| -Output "D:\Backups" | Каталог архива (по умолчанию текущий) |
 
-| Параметр | Назначение |
-| --- | --- |
-| -Name ivent | Обязательное имя сервера |
-| -Source "D:\Zomboid" | Нестандартный каталог данных; по умолчанию %USERPROFILE%\Zomboid |
-| -Output "D:\Backups" | Каталог для готового ZIP; по умолчанию текущий каталог |
-| -ConfigsOnly | Только настройки |
-| -DatabaseOnly | Только основная база аккаунтов и её sidecar-файлы |
-| -WorldOnly | Вся папка мира, включая находящиеся в ней базы |
-| -PlayersOnly | Только отдельная папка ivent_player |
+Без флагов выбора компонентов — полный экспорт. Их можно комбинировать.
 
-Без флагов выбора компонентов экспорт полный. Флаги выбора можно комбинировать, например:
+## 3. Импорт на VPS
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\pz_export_local.ps1" -Name ivent -ConfigsOnly -DatabaseOnly -Output "$env:USERPROFILE"
-```
+В /home/zomboid/import/ должен быть **ровно один архив**. Имя архива произвольное.
 
-Загрузи готовый ZIP через WinSCP в /home/zomboid/import/ на VPS. Не перепаковывай его вручную и не редактируй manifest.json.
-
-## 3. Импорт / восстановление мира на VPS
-
-В /home/zomboid/import/ должен находиться ровно один поддерживаемый архив. Имя архива произвольное. --name указывает на имя мира **внутри** архива.
-
-Первый запуск или обновление импортёра (оба файла обязательны, скачиваются в личный домашний каталог оператора, чтобы не конфликтовать с другим оператором в /tmp):
+Первый запуск / обновление (оба файла обязательны):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_validation.py -o "$HOME/pz_validation.py" && curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_import.py -o "$HOME/pz_import.py" && sudo python3 "$HOME/pz_import.py" --name ivent
 ```
 
-Последующие импорты:
+Повторный импорт:
 
 ```bash
 sudo python3 "$HOME/pz_import.py" --name ivent
 ```
 
 | Флаг | Назначение |
-| --- | --- |
-| --name ivent | Обязательное имя мира |
-| --verify-only | Только проверка архива; не останавливает сервер, не устанавливает файлы, не удаляет архив |
-| --require-full | Требовать комплект критических компонентов полного мира |
-| --require-manifest | Требовать manifest.json и совпадение исходных SHA-256 |
-| --replace-saves | Полностью заменить только предоставленные папки мира/игроков вместо объединения |
+|---|---|
+| --name ivent | Имя мира внутри архива (обязательно) |
+| --verify-only | Проверка без остановки сервера и импорта |
+| --require-full | Требовать полный комплект критических файлов |
+| --require-manifest | Требовать манифест с исходными SHA-256 |
+| --replace-saves | Полная замена предоставленных папок сохранений |
 
-Для нового полного архива с Windows или Linux рекомендуется сначала проверка:
+По умолчанию файлы объединяются. Для строгой проверки полного архива:
 
 ```bash
 sudo python3 "$HOME/pz_import.py" --name ivent --require-full --require-manifest --verify-only
 ```
 
-Затем импорт:
+Убери --verify-only для импорта. Добавь --replace-saves, если старые файлы мира не нужны.
 
-```bash
-sudo python3 "$HOME/pz_import.py" --name ivent --require-full --require-manifest
-```
+**Важно:** после успешного импорта входящий архив удаляется. Бэкапы сохраняются в /home/zomboid/backup/.
 
-Если нужен именно полный перенос без оставшихся старых файлов в предоставленных папках сохранений:
-
-```bash
-sudo python3 "$HOME/pz_import.py" --name ivent --require-full --require-manifest --replace-saves
-```
-
-**По умолчанию импорт объединяет содержимое:** одноимённые файлы заменяются, отсутствующие в архиве сохраняются. --replace-saves не удаляет другие миры и не удаляет компоненты, которых нет в архиве.
-
-Импортёр автоматически проверяет манифест, если он присутствует, даже без дополнительных флагов. Архив с режимом full должен содержать критический комплект. Partial допускает выбранные компоненты. Для старых архивов без манифеста выводится предупреждение: сравнение с исходной локальной копией невозможно, но распакованные и установленные файлы всё равно сверяются. Проверяется SQLite (quick_check на временной копии); повреждённые базы отклоняются.
-
-При полном импорте проверяются .ini, _SandboxVars.lua, основная база и непустой мир. Это проверка структуры и байтов, а не гарантия совместимости версии игры, всех модов и содержимого игровых чанков.
-
-Перед изменениями проверяются архив и назначение файлов. Если выбранный сервер работает, скрипт запрашивает разрешение остановить его. Создаётся резервная копия затронутых компонентов, затем выполняется импорт, выставляются владельцы и ACL, проверяются итоговые SHA-256. При ошибке установки или сверки предпринимается откат. Архив удаляется только после успешного импорта. Не удаляй исходную копию до проверки запуска.
-
-Старые ручные архивы поддерживаются: Server/, db/, Saves/Multiplayer/, Multiplayer/, общая внешняя папка и отдельные папки мира/игроков. Регистр структурных каталогов не важен (server/ и Server/ равнозначны). Имена самих миров и файлов должны соответствовать --name. Неоднозначные каталоги отклоняются. Не распознанные файлы выводятся в предупреждении; --require-full отклоняет старый архив с лишними нераспознанными файлами. ZIP/TAR поддерживаются встроенными средствами, RAR/7Z требуют внешних утилит.
-
-Чтобы сохранить вывод импорта в файл с корректным кодом ошибки (Bash):
-
-```bash
-set -o pipefail
-sudo python3 "$HOME/pz_import.py" --name ivent 2>&1 | tee "$HOME/pz-import-ivent.log"
-```
-
-## 4. Экспорт мира с VPS в бэкап
+## 4. Экспорт с VPS
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_export.py -o "$HOME/pz_export.py" && sudo python3 "$HOME/pz_export.py" --name ivent
 ```
 
-Последующие запуски:
+Повторный экспорт:
 
 ```bash
 sudo python3 "$HOME/pz_export.py" --name ivent
 ```
 
-Единственный обязательный флаг — --name. Скрипт остановит целевой сервер после подтверждения, проверит SQLite и соберёт полный TAR.GZ в /home/zomboid/backup/. Архив содержит manifest.json с SHA-256; содержимое готового архива проверяется до публикации. Другие бэкапы не заменяются. После операции сервер остаётся остановленным.
+Флаг: --name ivent. Результат: TAR.GZ в /home/zomboid/backup/.
 
-Лог экспорта:
+## 5. Запуск сервера
 
-```bash
-set -o pipefail
-sudo python3 "$HOME/pz_export.py" --name ivent 2>&1 | tee "$HOME/pz-export-ivent.log"
-```
+<details>
+<summary>Если используется Viewpoint: установка ZombieBuddy</summary>
 
-## Запуск
-
-### При наличии Viewpoint перед первым запуском выполнить:
 ```bash
 sudo curl -fL https://github.com/zed-0xff/ZombieBuddy/releases/download/v2.3.4/ZombieBuddy.jar -o /home/zomboid/pzserver/ZombieBuddy.jar && sudo chown zomboid:zomboid /home/zomboid/pzserver/ZombieBuddy.jar && sudo chmod 644 /home/zomboid/pzserver/ZombieBuddy.jar && sudo python3 -c 'import json,pathlib,shutil,os; p=pathlib.Path("/home/zomboid/pzserver/ProjectZomboid64.json"); d=json.loads(p.read_text()); a=d["vmArgs"]; assert isinstance(a,list), "vmArgs must be a list"; agent="-javaagent:ZombieBuddy.jar"; a.append(agent) if agent not in a else None; b=p.with_name(p.name+".before-zombiebuddy"); shutil.copy2(p,b) if not b.exists() else None; t=p.with_name(p.name+".tmp-zombiebuddy"); t.write_text(json.dumps(d,ensure_ascii=False,indent=2)+"\n"); os.chmod(t,p.stat().st_mode); os.chown(t,p.stat().st_uid,p.stat().st_gid); os.replace(t,p)'
 ```
 
-Агент на Linux не заменяет установку и активацию ZombieBuddy на клиентах, если мод требует клиентский Java-агент. WorkshopItems и Mods должны быть корректно указаны в INI. SteamCMD validate при повторном деплое может восстановить штатную конфигурацию JVM; после обновления проверь наличие -javaagent.
+При необходимости установи Java-агент и на клиентах. После обновления SteamCMD проверь наличие -javaagent в конфигурации JVM.
 
-### Первичный запуск сервера PZ (деплой или свежий импорт)
+</details>
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_start.py -o "$HOME/pz_start.py" && sudo python3 "$HOME/pz_start.py" --name ivent
 ```
 
-### Последующие запуски
+Повторный запуск:
 
 ```bash
 sudo python3 "$HOME/pz_start.py" --name ivent
 ```
 
 | Флаг | Назначение |
-| --- | --- |
-| --name ivent | Имя сервера |
-| --port 16291 | Явный основной UDP-порт; второй порт 16292 |
+|---|---|
+| --name ivent | Имя сервера (обязательно) |
+| --port 16291 | Ручной выбор UDP-портов 16291/16292 |
 
-```bash
-sudo python3 "$HOME/pz_start.py" --name ivent --port 16291
-```
+Без --port назначение автоматическое или ранее сохранённое.
 
-Без --port выбираются свободные порты или ранее сохранённое назначение. Скрипт проверяет конфликтующие порты, обновляет INI и реестр /etc/zomboid/ports/, открывает UFW, проверяет доступ zomboid и создаёт Screen-сессию. Внешний firewall провайдера нужно настроить отдельно.
-
-### Консоль, лог и остановка
+### Консоль и логи
 
 ```bash
 sudo -u zomboid screen -r ivent
@@ -188,26 +140,93 @@ sudo -u zomboid screen -ls
 sudo tail -f /home/zomboid/Zomboid/ivent-startup.log
 ```
 
-Для отсоединения от консоли нажми Ctrl+A, затем D. Для штатной остановки введи quit в игровой консоли. Не используй kill -9 при обычной остановке. Наличие Screen не означает готовность игрового сервера: дождись SERVER STARTED. Лог остаётся на диске после завершения процесса.
+- Ctrl+A, затем D — отсоединиться от консоли.
+- quit в игровой консоли — штатная остановка.
+- SERVER STARTED — сервер готов.
 
-### Пустой тестовый сервер servertest
+### Тестовый сервер servertest
 
 ```bash
 sudo systemctl start zomboid
 sudo journalctl -u zomboid -f
+sudo systemctl stop zomboid
 ```
 
-Остановка: sudo systemctl stop zomboid. Это отдельный сервис, не ivent; pz_start.py намеренно не запускает servertest. Автозапуск службы отключён.
+## Где что лежит
 
-## Права доступа и восстановление после ручной загрузки
+```text
+/home/zomboid/
+├── steamcmd/
+├── pzserver/                       # Серверные файлы
+│   └── steamapps/workshop/content/108600/
+├── Zomboid/
+│   ├── Server/                     # INI, Lua
+│   ├── db/ivent.db                 # Аккаунты
+│   ├── Saves/Multiplayer/
+│   │   ├── ivent/                  # Мир
+│   │   └── ivent_player/           # При наличии
+│   ├── Logs/
+│   └── ivent-startup.log
+├── import/                         # Входящий архив
+└── backup/                         # Экспорт и резервные копии
+```
 
-Оба оператора имеют доступ на чтение и запись ко всему /home/zomboid, вход в каталоги и запуск исполняемых файлов. Сервер работает от zomboid. Default ACL наследуются новыми объектами, однако ограничивающий режим создания файла (например 0600) или последующий chmod может урезать эффективные права. Если файлы переносились вручную, останови сервер и восстанови права:
+# Подробное описание
+
+<details>
+<summary>Деплой и права доступа</summary>
+
+Деплой устанавливает зависимости, SteamCMD, игровой сервер, UFW, Fail2ban и создаёт каталоги. ACL назначаются до загрузки SteamCMD и повторно после установки. При прерывании установки деплой можно повторить на остановленном сервере.
+
+pidor1 и pidor2 — доверенные администраторы с доступом на чтение и запись ко всему /home/zomboid. Процесс игры запускается от zomboid. Default ACL наследуются новыми файлами; режим 0600 или последующий chmod могут ограничить эффективные права.
+
+Сервер автоматически не запускается. Служба zomboid предназначена только для servertest.
+
+</details>
+
+<details>
+<summary>Экспорт и проверка целостности</summary>
+
+Windows-экспортёр работает через PowerShell 5.1 без Python. Закрой игру и останови локальный сервер. Исходные данные не изменяются. Новые файлы внутри каталогов мира включаются автоматически; при изменении расположения самих каталогов потребуется обновление скрипта.
+
+Оба экспортёра создают manifest.json с именем сервера, режимом full/partial, компонентами, путями, размерами и SHA-256. Готовый архив проверяется перед публикацией.
+
+Критический комплект полного переноса:
+
+- Server/ivent.ini и Server/ivent_SandboxVars.lua.
+- db/ivent.db и журналы при наличии.
+- Непустая Saves/Multiplayer/ivent/.
+- ivent_player/ при наличии и с файлами.
+
+Linux-экспортёр проверяет SQLite на временных копиях. Не перепаковывай архивы и не изменяй manifest.json.
+
+</details>
+
+<details>
+<summary>Импорт, совместимость и откат</summary>
+
+Импортёр проверяет структуру, соответствие имени, манифест при наличии, SHA-256 и SQLite (quick_check). После копирования сверяются хэши установленных файлов и настраивается доступ zomboid.
+
+Старые архивы без манифеста тоже принимаются: сверяются распакованные и установленные файлы, но исходные контрольные суммы неизвестны. Поддерживаются ZIP, TAR и RAR/7Z (с внешними утилитами). Допустимы отдельные Server/, db/, Multiplayer/, папки мира/игроков и общая внешняя папка. Регистр служебных каталогов не важен. Нераспознанные файлы выводятся в предупреждении; --require-full отклоняет неполный старый архив или архив с нераспознанными файлами.
+
+По умолчанию импорт сохраняет файлы, которых нет в архиве. --replace-saves заменяет только предоставленные папки мира/игроков. Другие миры не удаляются. Перед изменением создаётся бэкап затронутых компонентов; при ошибке выполняется попытка отката.
+
+Импорт и Linux-экспорт запрашивают подтверждение остановки работающего целевого сервера. После операции запуск вручную. Проверка целостности не гарантирует совместимость версии игры и модов.
+
+</details>
+
+<details>
+<summary>Порты, диагностика и восстановление ACL</summary>
+
+Реестр портов: /etc/zomboid/ports/. Скрипт проверяет конфликты, обновляет INI, открывает UDP в UFW и восстанавливает права выбранного мира. Firewall провайдера настраивается отдельно.
+
+После ручной загрузки или распаковки при остановленном сервере:
 
 ```bash
 sudo setfacl -R -P -m u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX /home/zomboid && sudo find /home/zomboid -type d -exec setfacl -m d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx {} +
 ```
 
-Проверка доступа от имени игрового процесса:
+Проверка:
 
 ```bash
 sudo -u zomboid test -r /home/zomboid/Zomboid/Server/ivent_SandboxVars.lua && echo "SandboxVars READ OK"
@@ -215,30 +234,24 @@ sudo -u zomboid test -w /home/zomboid/Zomboid/db && echo "DB DIR WRITE OK"
 getfacl /home/zomboid/Zomboid/Server/ivent_SandboxVars.lua
 ```
 
-Операторы являются доверенными администраторами VPS. Не выдавай такие права посторонним пользователям: запись в исполняемые файлы и конфиги позволяет менять поведение сервера.
+Лог деплоя в реальном времени:
 
-## Где что лежит
-
-```text
-/home/zomboid/
-├── steamcmd/
-├── pzserver/
-│   └── steamapps/workshop/content/108600/
-├── Zomboid/
-│   ├── Server/
-│   │   ├── ivent.ini
-│   │   └── ivent_SandboxVars.lua
-│   ├── db/ivent.db
-│   ├── Saves/Multiplayer/
-│   │   ├── ivent/
-│   │   └── ivent_player/ (при наличии)
-│   ├── Logs/
-│   └── ivent-startup.log
-├── import/
-└── backup/
+```bash
+sudo tail -f /root/deploy.log
 ```
 
-## Проверки разработчика
+Сохранение логов импорта и экспорта (Bash):
+
+```bash
+set -o pipefail
+sudo python3 "$HOME/pz_import.py" --name ivent 2>&1 | tee "$HOME/pz-import-ivent.log"
+sudo python3 "$HOME/pz_export.py" --name ivent 2>&1 | tee "$HOME/pz-export-ivent.log"
+```
+
+</details>
+
+<details>
+<summary>Проверки разработчика</summary>
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -246,4 +259,6 @@ bash -n deploy_zomboid.sh
 python3 -m py_compile pz_import.py pz_validation.py pz_export.py pz_start.py
 ```
 
-Автоматические тесты работают во временных каталогах и не требуют реального игрового сервера. Проверки WinSCP, SteamCMD, Workshop, ACL и сетевого доступа на реальном VPS выполняются отдельно.
+GitHub Actions проверяет Linux-скрипты и Windows-экспортёр. Реальный запуск, SteamCMD, Workshop, ACL и сеть проверяются отдельно на VPS.
+
+</details>
