@@ -260,7 +260,29 @@ def ensure_config_directory() -> None:
     print(f'[OK] Создан каталог {CONFIGS}', flush=True)
 
 
-def start(name: str) -> None:
+def prepare_access(name: str) -> None:
+    # The game runs as zomboid, not as the operator who uploaded the files.
+    for directory in (CONFIGS, HOME / 'Zomboid' / 'db',
+                      HOME / 'Zomboid' / 'Saves', HOME / 'Zomboid' / 'Saves' / 'Multiplayer'):
+        require(not directory.is_symlink(), f'Символьная ссылка вместо каталога: {directory}')
+        if not directory.exists():
+            cmd(['install', '-d', '-o', 'zomboid', '-g', 'zomboid', '-m', '0750', str(directory)])
+        require(directory.is_dir(), f'Не каталог: {directory}')
+    for directory in (HOME / 'Zomboid', CONFIGS, HOME / 'Zomboid' / 'db',
+                      HOME / 'Zomboid' / 'Saves', HOME / 'Zomboid' / 'Saves' / 'Multiplayer'):
+        for flag in ('-r', '-w', '-x'):
+            require(cmd(['runuser', '-u', 'zomboid', '--', 'test', flag, str(directory)], check=False).returncode == 0,
+                    f'zomboid: нет доступа {flag} к {directory}')
+    for path in [*CONFIGS.glob(name + '.*'), *CONFIGS.glob(name + '_*.lua'),
+                 *(HOME / 'Zomboid' / 'db').glob(name + '.db*')]:
+        require(not path.is_symlink() and path.is_file(), f'Недопустимый файл: {path}')
+        for flag in ('-r', '-w'):
+            require(cmd(['runuser', '-u', 'zomboid', '--', 'test', flag, str(path)], check=False).returncode == 0,
+                    f'zomboid: нет доступа {flag} к {path}')
+    print('[OK] Проверен доступ пользователя zomboid к конфигурации и базе', flush=True)
+
+
+def start(name: str, requested_port: int | None = None) -> None:
     require(os.geteuid() == 0, 'Запуск: sudo python3 pz_start.py --name NAME')
     require(bool(re.fullmatch(r'[A-Za-z0-9_-]{1,80}', name)), 'Имя: только латиница, цифры, _ и -')
     require(name != 'servertest', 'servertest управляется через zomboid.service; его настройки не меняем')
@@ -277,7 +299,16 @@ def start(name: str) -> None:
         require(not running_world(name), f'Сервер {name} уже запущен')
         require(not screen_exists(name), f'Screen-сессия {name} уже существует')
 
-        pair, reason = select_ports(name)
+        prepare_access(name)
+        if requested_port is not None:
+            port = valid_port(requested_port, '--port')
+            require(port < 65534, 'Нет допустимого второго порта')
+            pair = (port, port + 1)
+            require(not (set(pair) & (reserved_ports(name) | listening_udp_ports())),
+                    f'Порты {pair} заняты или зарезервированы')
+            reason = 'явное назначение'
+        else:
+            pair, reason = select_ports(name)
         print(f'[PORT] {name}: {pair[0]}/udp и {pair[1]}/udp ({reason})', flush=True)
         allow_ufw(pair)
         write_registry(name, pair)
@@ -290,15 +321,17 @@ def start(name: str) -> None:
 
         # The explicit arguments also protect the initial boot before the INI exists.
         command = [
-            'runuser', '-u', 'zomboid', '--', 'screen', '-dmS', name,
+            'runuser', '-u', 'zomboid', '--', 'env', 'HOME=/home/zomboid',
+            'screen', '-L', '-Logfile', str(HOME / 'Zomboid' / f'{name}-startup.log'), '-dmS', name,
             'bash', '-c',
             'cd /home/zomboid/pzserver && exec ./start-server.sh '
             '-servername "$1" -port "$2" -udpport "$3"',
             'pz-start', name, str(pair[0]), str(pair[1]),
         ]
         cmd(command)
-        time.sleep(1)
-        require(screen_exists(name), 'Screen-сессия сразу закрылась; сервер не запустился. Проверь логи Zomboid.')
+        for _ in range(5):
+            time.sleep(1)
+            require(screen_exists(name), f'Screen-сессия закрылась. Лог: {HOME / "Zomboid" / (name + "-startup.log")}')
         print(f'\n[OK] Создана фоновая screen-сессия: {name}', flush=True)
         print(f'Подключиться: sudo -u zomboid screen -r {name}', flush=True)
         print('В фон: Ctrl+A, затем D. Остановка: quit в игровой консоли.', flush=True)
@@ -311,9 +344,10 @@ def start(name: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', required=True, help='Имя мира, например ivent')
+    parser.add_argument('--port', type=int, help='Основной UDP-порт; второй порт +1')
     args = parser.parse_args()
     try:
-        start(args.name)
+        start(args.name, args.port)
     except (StartError, OSError, ValueError) as exc:
         print(f'[ERROR] {exc}', file=sys.stderr)
         return 1
