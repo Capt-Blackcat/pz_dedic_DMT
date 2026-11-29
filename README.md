@@ -12,7 +12,7 @@ Ubuntu/Debian VPS · Windows 10/11
 
 # Краткая инструкция
 
-## 1. Деплой VPS
+## Деплой VPS
 
 В поле **Post-install скрипт** при заказе:
 
@@ -46,7 +46,7 @@ sudo pz-tools-update
 
 Флаг --ref REF выбирает ветку, тег или коммит (по умолчанию main). Игра и сохранения не затрагиваются.
 
-## 2. Экспорт мира с Windows
+## 1. Экспорт мира с Windows
 
 Останови локальный сервер. Выполни в PowerShell:
 
@@ -70,7 +70,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\pz_export_
 
 Без флагов выбора компонентов — полный экспорт. Их можно комбинировать.
 
-## 3. Импорт на VPS
+## 2. Импорт на VPS
 
 В /home/zomboid/import/ должен быть **ровно один архив**. Имя архива произвольное.
 
@@ -96,7 +96,7 @@ sudo pz-import --name ivent --require-full --require-manifest --verify-only
 
 **Важно:** после успешного импорта входящий архив удаляется. Бэкапы сохраняются в /home/zomboid/backup/.
 
-## 4. Экспорт с VPS
+## 3. Экспорт с VPS
 
 ```bash
 sudo pz-export --name ivent
@@ -104,7 +104,7 @@ sudo pz-export --name ivent
 
 Флаг: --name ivent. Результат: TAR.GZ в /home/zomboid/backup/.
 
-## 5. Запуск сервера
+## 4. Запуск сервера
 
 <details>
 <summary>Если используется Viewpoint: установка ZombieBuddy</summary>
