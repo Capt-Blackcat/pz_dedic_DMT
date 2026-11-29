@@ -261,25 +261,58 @@ def ensure_config_directory() -> None:
 
 
 def prepare_access(name: str) -> None:
-    # The game runs as zomboid, not as the operator who uploaded the files.
-    for directory in (CONFIGS, HOME / 'Zomboid' / 'db',
-                      HOME / 'Zomboid' / 'Saves', HOME / 'Zomboid' / 'Saves' / 'Multiplayer'):
+    # Repair only shared directory entries and the selected world, not other worlds.
+    data = HOME / 'Zomboid'
+    db = data / 'db'
+    multiplayer = data / 'Saves' / 'Multiplayer'
+    shared = (HOME, data, CONFIGS, db, data / 'Saves', multiplayer)
+    access = 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx'
+    inherited = 'd:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx'
+    for directory in shared:
         require(not directory.is_symlink(), f'Символьная ссылка вместо каталога: {directory}')
         if not directory.exists():
             cmd(['install', '-d', '-o', 'zomboid', '-g', 'zomboid', '-m', '0750', str(directory)])
         require(directory.is_dir(), f'Не каталог: {directory}')
-    for directory in (HOME / 'Zomboid', CONFIGS, HOME / 'Zomboid' / 'db',
-                      HOME / 'Zomboid' / 'Saves', HOME / 'Zomboid' / 'Saves' / 'Multiplayer'):
-        for flag in ('-r', '-w', '-x'):
-            require(cmd(['runuser', '-u', 'zomboid', '--', 'test', flag, str(directory)], check=False).returncode == 0,
-                    f'zomboid: нет доступа {flag} к {directory}')
-    for path in [*CONFIGS.glob(name + '.*'), *CONFIGS.glob(name + '_*.lua'),
-                 *(HOME / 'Zomboid' / 'db').glob(name + '.db*')]:
+        cmd(['chown', 'zomboid:zomboid', str(directory)])
+        cmd(['chmod', 'u+rwx', str(directory)])
+        cmd(['setfacl', '-m', access + ',' + inherited, str(directory)])
+    known = [p.stem for p in CONFIGS.glob('*.ini') if p.stem != name and len(p.stem) > len(name)]
+    configs = [p for p in CONFIGS.iterdir()
+               if p.name.startswith((name + '.', name + '_'))
+               and not any(p.name.startswith((other + '.', other + '_')) for other in known)]
+    databases = [p for p in db.glob(name + '.db*')
+                 if p.name in (name + '.db', name + '.db-wal', name + '.db-shm', name + '.db-journal')]
+    log = data / (name + '-startup.log')
+    for path in configs + databases + ([log] if log.exists() or log.is_symlink() else []):
         require(not path.is_symlink() and path.is_file(), f'Недопустимый файл: {path}')
+        cmd(['chown', 'zomboid:zomboid', str(path)])
+        cmd(['chmod', 'u+rw', str(path)])
+        cmd(['setfacl', '-m', 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-', str(path)])
         for flag in ('-r', '-w'):
             require(cmd(['runuser', '-u', 'zomboid', '--', 'test', flag, str(path)], check=False).returncode == 0,
                     f'zomboid: нет доступа {flag} к {path}')
-    print('[OK] Проверен доступ пользователя zomboid к конфигурации и базе', flush=True)
+    for folder in (multiplayer / name, multiplayer / (name + '_player')):
+        require(not folder.is_symlink(), f'Символьная ссылка вместо сохранения: {folder}')
+        if not folder.exists():
+            continue
+        require(folder.is_dir(), f'Не каталог сохранения: {folder}')
+        invalid = cmd(['find', str(folder), '!', '-type', 'd', '!', '-type', 'f', '-print', '-quit']).stdout.strip()
+        require(not invalid, f'Недопустимый объект сохранения: {invalid}')
+        cmd(['chown', '-R', '-P', 'zomboid:zomboid', str(folder)])
+        cmd(['chmod', '-R', 'u+rwX', str(folder)])
+        cmd(['setfacl', '-R', '-P', '-m', 'u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX', str(folder)])
+        cmd(['find', str(folder), '-type', 'd', '-exec', 'setfacl', '-m', inherited, '{}', '+'])
+        inaccessible = cmd(['runuser', '-u', 'zomboid', '--', 'find', str(folder),
+                            '(', '!', '-readable', '-o', '!', '-writable', '-o',
+                            '(', '-type', 'd', '!', '-executable', ')', ')', '-print', '-quit']).stdout.strip()
+        require(not inaccessible, f'zomboid: нет доступа к сохранению: {inaccessible}')
+    for directory in shared:
+        for flag in ('-r', '-w', '-x'):
+            require(cmd(['runuser', '-u', 'zomboid', '--', 'test', flag, str(directory)], check=False).returncode == 0,
+                    f'zomboid: нет доступа {flag} к {directory}')
+    require(cmd(['runuser', '-u', 'zomboid', '--', 'test', '-x', str(SERVER)], check=False).returncode == 0,
+            f'zomboid: нет права запуска {SERVER}')
+    print('[OK] Восстановлены ACL выбранного мира; доступ пользователя zomboid проверен', flush=True)
 
 
 def start(name: str, requested_port: int | None = None) -> None:
