@@ -106,8 +106,19 @@ def reserved_ports(name: str) -> set[int]:
                 reserved.update(ini_ports(path))
     if PORTS_DIR.is_dir():
         for path in PORTS_DIR.glob('*.json'):
-            if path.stem != name:
-                reserved.update(saved_ports(path.stem) or ())
+            other = path.stem
+            if other == name:
+                continue
+            # Keep reservations for stopped worlds and for launches still booting.
+            # A fully removed world must not permanently reserve ports.
+            data = CONFIGS.parent
+            multiplayer = data / 'Saves' / 'Multiplayer'
+            persistent = (CONFIGS / f'{other}.ini',
+                          data / 'db' / f'{other}.db',
+                          multiplayer / other,
+                          multiplayer / (other + '_player'))
+            if any(p.exists() or p.is_symlink() for p in persistent) or running_world(other) or screen_exists(other):
+                reserved.update(saved_ports(other) or ())
     return reserved
 
 
