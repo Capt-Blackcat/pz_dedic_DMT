@@ -20,11 +20,28 @@ jobs:
         with:
           python-version: '3.10'
       - name: Check shell syntax
-        run: bash -n deploy_zomboid.sh
+        run: |
+          bash -n deploy_zomboid.sh
+          bash -n install_pz_tools.sh
       - name: Compile Python scripts
         run: python -m py_compile pz_import.py pz_validation.py pz_export.py pz_start.py
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
+      - name: Verify shared CLI installation and update
+        run: |
+          sudo bash install_pz_tools.sh --source "$GITHUB_WORKSPACE"
+          before=$(readlink -f /opt/pz-tools/current)
+          for tool in pz-start pz-import pz-export; do
+            sudo -u nobody "/usr/local/bin/$tool" --help
+            sudo "/usr/local/bin/$tool" --help
+          done
+          test "$(stat -c '%U:%G:%a' /opt/pz-tools/current/pz_import.py)" = root:root:644
+          sudo pz-tools-update --source "$GITHUB_WORKSPACE"
+          after=$(readlink -f /opt/pz-tools/current)
+          test "$before" != "$after"
+          test -f "$before/pz_validation.py"
+          if sudo pz-tools-update --source /nonexistent; then exit 1; fi
+          test "$(readlink -f /opt/pz-tools/current)" = "$after"
   windows:
     runs-on: windows-latest
     steps:
