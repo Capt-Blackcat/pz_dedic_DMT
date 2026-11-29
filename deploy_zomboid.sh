@@ -164,6 +164,18 @@ if systemctl is-active --quiet fail2ban; then ok 'Fail2ban активен'; else
 run 'Каталоги SteamCMD и сервера подготовлены' \
     install -d -o zomboid -g zomboid -m 0750 /home/zomboid/steamcmd /home/zomboid/pzserver || true
 
+# Create the complete data layout before SteamCMD; repeat ACL repair after installation.
+run 'Каталоги данных, импорта и бэкапов' install -d -o zomboid -g zomboid -m 0750 \
+    /home/zomboid/Zomboid /home/zomboid/Zomboid/Server /home/zomboid/Zomboid/db \
+    /home/zomboid/Zomboid/Saves /home/zomboid/Zomboid/Saves/Multiplayer \
+    /home/zomboid/import /home/zomboid/backup || exit 1
+
+repair_acl() {
+    setfacl -R -P -m u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX /home/zomboid &&
+    find /home/zomboid -type d -exec setfacl -m d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx {} +
+}
+run 'Full recursive operator and service ACL' repair_acl || exit 1
+
 if [[ -f /home/zomboid/steamcmd/steamcmd.sh ]]; then
     skip 'SteamCMD уже распакован'
 else
@@ -258,23 +270,7 @@ else
     fail 'Настройка Java heap / проверка JSON'
 fi
 
-# Каталог данных (мир, конфиги, логи)
-run 'Каталог данных /home/zomboid/Zomboid готов' \
-    install -d -o zomboid -g zomboid -m 755 /home/zomboid/Zomboid || true
-
-# Каталоги для импорта и бэкапов
-run 'Создание каталогов импорта и бэкапов' \
-    install -d -o zomboid -g zomboid -m 750 \
-    /home/zomboid/import /home/zomboid/backup || exit 1
-
-# Full operator permissions across the Zomboid home tree, including Workshop and saves.
-# Existing files: read/write; directories: read/write/traverse; future children: inherit ACL.
-if setfacl -R -m u:pidor1:rwX,u:pidor2:rwX /home/zomboid \
-   && find /home/zomboid -type d -exec setfacl -m d:u:pidor1:rwx,d:u:pidor2:rwx {} +; then
-    ok 'Full recursive operator ACL for /home/zomboid'
-else
-    fail 'Operator ACL for /home/zomboid'
-fi
+run 'Повторная настройка ACL после SteamCMD' repair_acl || exit 1
 
 # Пароль админа: из окружения PZ_ADMIN_PASSWORD или случайный; хранится только у root
 ENV_DIR=/etc/zomboid
@@ -307,6 +303,7 @@ Type=simple
 User=zomboid
 Group=zomboid
 WorkingDirectory=/home/zomboid/pzserver
+Environment=HOME=/home/zomboid
 EnvironmentFile=/etc/zomboid/zomboid.env
 ExecStart=/home/zomboid/pzserver/start-server.sh -servername servertest -adminpassword ${PZ_ADMIN_PASSWORD}
 Restart=on-failure
@@ -324,7 +321,7 @@ else
 fi
 
 if run 'Перезагрузка конфигурации systemd' systemctl daemon-reload; then
-    run 'Автозапуск Zomboid включён (без запуска сейчас)' systemctl enable zomboid.service || true
+    run 'Автозапуск тестового сервера отключён' systemctl disable zomboid.service || true
     run 'Проверка unit-файла' systemd-analyze verify /etc/systemd/system/zomboid.service || true
 else
     skip 'Включение автозапуска Zomboid: ошибка daemon-reload'
