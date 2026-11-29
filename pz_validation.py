@@ -161,8 +161,9 @@ def verify_source(extracted: Path, mapping: list[tuple[Path, Path]], data: Path,
         if require_full:
             check_full(keys, name)
         report('[WARN] Legacy archive: no original manifest; checking extracted files and installed copies')
+        mapped = set(files.values())
         ignored = sorted(p.relative_to(extracted).as_posix() for p in extracted.rglob('*')
-                         if p.is_file() and p not in set(files.values()))
+                         if p.is_file() and p not in mapped)
         if ignored:
             report(f'[WARN] Unmapped archive files ({len(ignored)}): {ignored[:10]}')
             require(not require_full, 'Full import contains unmapped files')
