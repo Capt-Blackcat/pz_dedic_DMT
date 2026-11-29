@@ -8,7 +8,7 @@ Ubuntu/Debian VPS · Windows 10/11
 
 [Краткая инструкция](#краткая-инструкция) · [Подробное описание](#подробное-описание)
 
-> До merge для тестирования замени refs/heads/main в URL на refs/heads/fix/server-permissions-and-launch.
+> Команды рассчитаны на main после merge. Для тестирования ветки замени refs/heads/main в URL на refs/heads/fix/server-permissions-and-launch и передай --tools-ref fix/server-permissions-and-launch деплою или --ref fix/server-permissions-and-launch установщику.
 
 # Краткая инструкция
 
@@ -29,6 +29,22 @@ sudo tail -n 60 /root/deploy.log
 sudo passwd pidor1
 sudo passwd pidor2
 ```
+
+Команды pz-start, pz-import и pz-export устанавливаются автоматически и доступны обоим операторам.
+
+### Уже установленный VPS: установка инструментов без деплоя
+
+```bash
+installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/install_pz_tools.sh -o "$installer" && sudo bash "$installer" && rm -f "$installer"
+```
+
+Дальнейшее обновление инструментов:
+
+```bash
+sudo pz-tools-update
+```
+
+Флаг --ref REF выбирает ветку, тег или коммит (по умолчанию main). Игра и сохранения не затрагиваются.
 
 ## 2. Экспорт мира с Windows
 
@@ -58,16 +74,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\pz_export_
 
 В /home/zomboid/import/ должен быть **ровно один архив**. Имя архива произвольное.
 
-Первый запуск / обновление (оба файла обязательны):
-
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_validation.py -o "$HOME/pz_validation.py" && curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_import.py -o "$HOME/pz_import.py" && sudo python3 "$HOME/pz_import.py" --name ivent
-```
-
-Повторный импорт:
-
-```bash
-sudo python3 "$HOME/pz_import.py" --name ivent
+sudo pz-import --name ivent
 ```
 
 | Флаг | Назначение |
@@ -81,7 +89,7 @@ sudo python3 "$HOME/pz_import.py" --name ivent
 По умолчанию файлы объединяются. Для строгой проверки полного архива:
 
 ```bash
-sudo python3 "$HOME/pz_import.py" --name ivent --require-full --require-manifest --verify-only
+sudo pz-import --name ivent --require-full --require-manifest --verify-only
 ```
 
 Убери --verify-only для импорта. Добавь --replace-saves, если старые файлы мира не нужны.
@@ -91,13 +99,7 @@ sudo python3 "$HOME/pz_import.py" --name ivent --require-full --require-manifest
 ## 4. Экспорт с VPS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_export.py -o "$HOME/pz_export.py" && sudo python3 "$HOME/pz_export.py" --name ivent
-```
-
-Повторный экспорт:
-
-```bash
-sudo python3 "$HOME/pz_export.py" --name ivent
+sudo pz-export --name ivent
 ```
 
 Флаг: --name ivent. Результат: TAR.GZ в /home/zomboid/backup/.
@@ -116,13 +118,7 @@ sudo curl -fL https://github.com/zed-0xff/ZombieBuddy/releases/download/v2.3.4/Z
 </details>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_start.py -o "$HOME/pz_start.py" && sudo python3 "$HOME/pz_start.py" --name ivent
-```
-
-Повторный запуск:
-
-```bash
-sudo python3 "$HOME/pz_start.py" --name ivent
+sudo pz-start --name ivent
 ```
 
 | Флаг | Назначение |
@@ -155,6 +151,9 @@ sudo systemctl stop zomboid
 ## Где что лежит
 
 ```text
+/opt/pz-tools/current/              # Общая версия скриптов (root:root)
+/usr/local/bin/pz-*                 # Команды операторов
+
 /home/zomboid/
 ├── steamcmd/
 ├── pzserver/                       # Серверные файлы
@@ -181,6 +180,8 @@ sudo systemctl stop zomboid
 pidor1 и pidor2 — доверенные администраторы с доступом на чтение и запись ко всему /home/zomboid. Процесс игры запускается от zomboid. Default ACL наследуются новыми файлами; режим 0600 или последующий chmod могут ограничить эффективные права.
 
 Сервер автоматически не запускается. Служба zomboid предназначена только для servertest.
+
+Установщик скачивает все Linux-скрипты из одного коммита, проверяет синтаксис и активирует новую версию только после успешной проверки. Код хранится отдельно от доступных операторам игровых файлов; домашние каталоги операторов не используются. При ошибке скачивания прежняя версия остаётся активной. Установленная ревизия: cat /opt/pz-tools/current/REVISION.
 
 </details>
 
@@ -244,8 +245,8 @@ sudo tail -f /root/deploy.log
 
 ```bash
 set -o pipefail
-sudo python3 "$HOME/pz_import.py" --name ivent 2>&1 | tee "$HOME/pz-import-ivent.log"
-sudo python3 "$HOME/pz_export.py" --name ivent 2>&1 | tee "$HOME/pz-export-ivent.log"
+sudo pz-import --name ivent 2>&1 | tee "$HOME/pz-import-ivent.log"
+sudo pz-export --name ivent 2>&1 | tee "$HOME/pz-export-ivent.log"
 ```
 
 </details>
@@ -256,6 +257,7 @@ sudo python3 "$HOME/pz_export.py" --name ivent 2>&1 | tee "$HOME/pz-export-ivent
 ```bash
 python3 -m unittest discover -s tests -v
 bash -n deploy_zomboid.sh
+bash -n install_pz_tools.sh
 python3 -m py_compile pz_import.py pz_validation.py pz_export.py pz_start.py
 ```
 
