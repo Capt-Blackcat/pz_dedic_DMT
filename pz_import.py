@@ -23,6 +23,8 @@ import zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
+from pz_validation import archive_dir, verify_source, verify_installed
+
 HOME = Path('/home/zomboid')
 INBOX = HOME / 'import'
 BACKUPS = HOME / 'backup'
@@ -102,7 +104,7 @@ def current_paths(name: str) -> list[Path]:
 
 
 def find_archive(name: str) -> Path:
-    require(INBOX.is_dir(), f'Папка не существует: {INBOX}')
+    require(INBOX.is_dir() and not INBOX.is_symlink(), f'Недопустимый каталог импорта: {INBOX}')
     archives = [p for p in INBOX.iterdir() if p.is_file() and not p.is_symlink() and p.name.lower().endswith(SUFFIXES)]
     require(len(archives) == 1, f'В import должен быть ровно 1 архив, найдено {len(archives)}: {[p.name for p in archives]}')
     # The filename may be anything: archive contents are checked against --name.
@@ -175,7 +177,7 @@ def safe_extract_external(archive: Path, target: Path) -> None:
 
     # An SFTP upload can be mode 600 and owned by an operator. Copy it into a
     # private staging folder accessible by the unprivileged extractor.
-    run(['setfacl', '-m', 'u:zomboid:--x', str(INBOX)])
+    # Do not reduce existing access to the import directory.
     import pwd
     account = pwd.getpwnam('zomboid')
     private_copy = target.parent / '.source_archive'
@@ -212,7 +214,9 @@ def discover(stage: Path, name: str) -> list[tuple[Path, Path]]:
     """Find named files in full or partial archives, including *_player saves."""
     base = stage
     for _ in range(5):
-        if any((base / part).is_dir() for part in ('Server', 'db', 'Saves', 'Multiplayer')):
+        if base.name in (name, name + '_player') and not any(archive_dir(base, part) is not None for part in ('Server', 'db', 'Saves', 'Multiplayer')):
+            break
+        if any(archive_dir(base, part) is not None for part in ('Server', 'db', 'Saves', 'Multiplayer')):
             break
         children = list(base.iterdir())
         if len(children) == 1 and children[0].is_dir() and not children[0].is_symlink():
@@ -221,13 +225,17 @@ def discover(stage: Path, name: str) -> list[tuple[Path, Path]]:
             break
 
     mapping: list[tuple[Path, Path]] = []
-    configs = base / 'Server' if (base / 'Server').is_dir() else base if (base.name == 'Server' or any(is_named_config(p, name) for p in base.iterdir())) else None
+    configs = archive_dir(base, 'Server')
+    if configs is None and (base.name.casefold() == 'server' or any(is_named_config(p, name) for p in base.iterdir())):
+        configs = base
     if configs is not None:
         for path in sorted(configs.iterdir()):
             if is_named_config(path, name):
                 mapping.append((path, DATA / 'Server' / path.name))
 
-    dbdir = base / 'db' if (base / 'db').is_dir() else base if (base.name == 'db' or (base / (name + '.db')).is_file()) else None
+    dbdir = archive_dir(base, 'db')
+    if dbdir is None and (base.name.casefold() == 'db' or any((base / (name + '.db' + suffix)).exists() for suffix in ('', '-wal', '-shm', '-journal'))):
+        dbdir = base
     if dbdir is not None:
         db = dbdir / (name + '.db')
         sidecars = [dbdir / (name + '.db' + suffix) for suffix in ('-wal', '-shm', '-journal')]
@@ -240,11 +248,10 @@ def discover(stage: Path, name: str) -> list[tuple[Path, Path]]:
                 require(path.is_file() and not path.is_symlink(), f'Недопустимый SQLite sidecar: {path}')
                 mapping.append((path, DATA / 'db' / path.name))
 
-    multiplayer = base / 'Saves' / 'Multiplayer'
-    if not multiplayer.is_dir():
-        multiplayer = base / 'Multiplayer'
-    if not multiplayer.is_dir():
-        multiplayer = base
+    saves = archive_dir(base, 'Saves')
+    multiplayer = archive_dir(saves, 'Multiplayer') if saves is not None else None
+    if multiplayer is None:
+        multiplayer = archive_dir(base, 'Multiplayer') or base
     for dirname in (name, name + '_player'):
         save = multiplayer / dirname
         if base.name == dirname:
@@ -290,7 +297,7 @@ def backup(name: str, paths: list[Path]) -> Path:
     BACKUPS.mkdir(parents=True, exist_ok=True)
     os.chmod(BACKUPS, 0o750)
     run(['chown', 'zomboid:zomboid', str(BACKUPS)])
-    run(['setfacl', '-m', 'u:pidor1:r-x,u:pidor2:r-x', str(BACKUPS)])
+    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx', str(BACKUPS)])
     stamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
     out = BACKUPS / f'{name}_{stamp}.tar.gz'
     suffix = 2
@@ -307,7 +314,7 @@ def backup(name: str, paths: list[Path]) -> Path:
         require(len(tar.getmembers()) > 0, 'Создан пустой архив резервной копии')
     run(['chown', 'zomboid:zomboid', str(out)])
     os.chmod(out, 0o640)
-    run(['setfacl', '-m', 'u:pidor1:r--,u:pidor2:r--', str(out)])
+    run(['setfacl', '-m', 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-', str(out)])
     return out
 
 
@@ -337,6 +344,7 @@ def permissions(name: str, paths: list[Path] | None = None) -> None:
     require(bool(paths), 'Нет установленных файлов для назначения прав')
     for p in paths:
         run(['chown', '-R', 'zomboid:zomboid', str(p)])
+        run(['chmod', '-R', 'u+rwX', str(p)])
         if p.is_dir():
             run(['setfacl', '-R', '-m', 'u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX,m::rwx', str(p)])
             run(['find', str(p), '-type', 'd', '-exec', 'setfacl', '-m', 'd:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx,d:m::rwx', '{}', '+'])
@@ -344,10 +352,12 @@ def permissions(name: str, paths: list[Path] | None = None) -> None:
             run(['setfacl', '-m', 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-,m::rw-', str(p)])
     for directory in (DATA / 'Server', DATA / 'db', DATA / 'Saves', DATA / 'Saves' / 'Multiplayer'):
         if directory.is_dir():
+            run(['chown', 'zomboid:zomboid', str(directory)])
+            run(['chmod', 'u+rwx', str(directory)])
             run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,m::rwx', str(directory)])
             run(['setfacl', '-m', 'd:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx,d:m::rwx', str(directory)])
-    run(['setfacl', '-m', 'u:pidor1:r-x,u:pidor2:r-x', str(HOME)])
-    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,m::rwx', str(DATA)])
+    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx', str(HOME)])
+    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx', str(DATA)])
 
 
 def read_cmdline(pid: int) -> list[str]:
@@ -482,7 +492,8 @@ def cleanup_inbox(archive: Path) -> None:
     done('Импортированный архив удалён из import; остальные файлы сохранены')
 
 
-def main(name: str, *, replace_saves: bool = False) -> None:
+def main(name: str, *, replace_saves: bool = False, require_manifest: bool = False,
+         require_full: bool = False, verify_only: bool = False) -> None:
     require(os.geteuid() == 0, 'Запускать от root (sudo)')
     validate_name(name)
     require(shutil.which('setfacl') is not None, 'Нужен пакет acl')
@@ -499,6 +510,11 @@ def main(name: str, *, replace_saves: bool = False) -> None:
         unpack(archive, extracted)
         mapping = discover(extracted, name)
         affected = affected_paths(mapping, name)
+        expected = verify_source(extracted, mapping, DATA, name, require_manifest=require_manifest,
+                                 require_full=require_full, report=note)
+        if verify_only:
+            done('Проверка завершена: архив и сервер не изменены')
+            return
         validate_targets(mapping, affected)
         done('Распакованы компоненты: ' + ', '.join(str(dst.relative_to(DATA)) for _, dst in mapping))
         stop_server(name)
@@ -517,9 +533,14 @@ def main(name: str, *, replace_saves: bool = False) -> None:
         install(mapping, replace_saves=replace_saves)
         done('Импортированные файлы добавлены/заменены; остальные сохранены')
         permissions(name, [dst for _, dst in mapping])
-        done('Владелец и ACL настроены')
+        for _, dst in mapping:
+            flags = ('-r', '-w', '-x') if dst.is_dir() else ('-r', '-w')
+            for flag in flags:
+                run(['runuser', '-u', 'zomboid', '--', 'test', flag, str(dst)])
+        done('Владелец и ACL настроены; проверен доступ zomboid')
         for src, dst in mapping:
             require(dst.is_dir() if src.is_dir() else dst.is_file(), f'Не установлен компонент: {dst}')
+        verify_installed(DATA, expected, report=note)
         done('Импортированные компоненты проверены')
         note('Бэкап: ' + (str(old_backup) if old_backup else 'не требовался'))
         note('Сервер оставлен остановленным; запуск вручную.')
@@ -543,10 +564,14 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', required=True, help='Имя сервера, например ivent')
     parser.add_argument('--replace-saves', action='store_true', help='Полностью заменить только папки мира/игроков из архива')
+    parser.add_argument('--require-manifest', action='store_true', help='Требовать manifest.json и SHA-256 исходных файлов')
+    parser.add_argument('--require-full', action='store_true', help='Требовать полный комплект критических компонентов')
+    parser.add_argument('--verify-only', action='store_true', help='Проверить архив без остановки сервера и импорта')
     args = parser.parse_args()
     rc = 0
     try:
-        main(args.name, replace_saves=args.replace_saves)
+        main(args.name, replace_saves=args.replace_saves, require_manifest=args.require_manifest,
+             require_full=args.require_full, verify_only=args.verify_only)
     except (Exception, KeyboardInterrupt) as error:
         if not FAILED:
             failure(str(error) or type(error).__name__)

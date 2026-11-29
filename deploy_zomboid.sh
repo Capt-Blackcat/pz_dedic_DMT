@@ -4,6 +4,16 @@
 set -Euo pipefail
 umask 027
 
+TOOLS_REF=main
+while (($#)); do
+    case "$1" in
+        --tools-ref) [[ $# -ge 2 ]] || { echo 'Missing --tools-ref value' >&2; exit 2; }; TOOLS_REF=$2; shift 2 ;;
+        -h|--help) echo 'Usage: sudo bash deploy_zomboid.sh [--tools-ref REF]'; exit 0 ;;
+        *) echo "Unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+[[ "$TOOLS_REF" =~ ^[a-zA-Z0-9._/-]+$ ]] || { echo 'Invalid tools ref' >&2; exit 2; }
+
 LOG=/root/deploy.log
 exec >>"$LOG" 2>&1
 
@@ -164,6 +174,34 @@ if systemctl is-active --quiet fail2ban; then ok 'Fail2ban активен'; else
 run 'Каталоги SteamCMD и сервера подготовлены' \
     install -d -o zomboid -g zomboid -m 0750 /home/zomboid/steamcmd /home/zomboid/pzserver || true
 
+# Create the complete data layout before SteamCMD; repeat ACL repair after installation.
+run 'Каталоги данных, импорта и бэкапов' install -d -o zomboid -g zomboid -m 0750 \
+    /home/zomboid/Zomboid /home/zomboid/Zomboid/Server /home/zomboid/Zomboid/db \
+    /home/zomboid/Zomboid/Saves /home/zomboid/Zomboid/Saves/Multiplayer \
+    /home/zomboid/import /home/zomboid/backup || exit 1
+
+repair_acl() {
+    setfacl -R -P -m u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX /home/zomboid &&
+    find /home/zomboid -type d -exec setfacl -m d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx {} +
+}
+run 'Full recursive operator and service ACL' repair_acl || exit 1
+
+# Install management commands before the long SteamCMD download.
+install_shared_tools() {
+    local installer rc=0
+    installer=$(mktemp) || return 1
+    if curl -fsSL --retry 3 --connect-timeout 15 \
+        "https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/$TOOLS_REF/install_pz_tools.sh" -o "$installer" &&
+        bash "$installer" --ref "$TOOLS_REF"; then
+        :
+    else
+        rc=$?
+    fi
+    rm -f -- "$installer"
+    return "$rc"
+}
+run 'Установка общих команд pz-start, pz-import, pz-export' install_shared_tools || exit 1
+
 if [[ -f /home/zomboid/steamcmd/steamcmd.sh ]]; then
     skip 'SteamCMD уже распакован'
 else
@@ -258,23 +296,7 @@ else
     fail 'Настройка Java heap / проверка JSON'
 fi
 
-# Каталог данных (мир, конфиги, логи)
-run 'Каталог данных /home/zomboid/Zomboid готов' \
-    install -d -o zomboid -g zomboid -m 755 /home/zomboid/Zomboid || true
-
-# Каталоги для импорта и бэкапов
-run 'Создание каталогов импорта и бэкапов' \
-    install -d -o zomboid -g zomboid -m 750 \
-    /home/zomboid/import /home/zomboid/backup || exit 1
-
-# Full operator permissions across the Zomboid home tree, including Workshop and saves.
-# Existing files: read/write; directories: read/write/traverse; future children: inherit ACL.
-if setfacl -R -m u:pidor1:rwX,u:pidor2:rwX /home/zomboid \
-   && find /home/zomboid -type d -exec setfacl -m d:u:pidor1:rwx,d:u:pidor2:rwx {} +; then
-    ok 'Full recursive operator ACL for /home/zomboid'
-else
-    fail 'Operator ACL for /home/zomboid'
-fi
+run 'Повторная настройка ACL после SteamCMD' repair_acl || exit 1
 
 # Пароль админа: из окружения PZ_ADMIN_PASSWORD или случайный; хранится только у root
 ENV_DIR=/etc/zomboid
@@ -307,6 +329,7 @@ Type=simple
 User=zomboid
 Group=zomboid
 WorkingDirectory=/home/zomboid/pzserver
+Environment=HOME=/home/zomboid
 EnvironmentFile=/etc/zomboid/zomboid.env
 ExecStart=/home/zomboid/pzserver/start-server.sh -servername servertest -adminpassword ${PZ_ADMIN_PASSWORD}
 Restart=on-failure
@@ -324,7 +347,7 @@ else
 fi
 
 if run 'Перезагрузка конфигурации systemd' systemctl daemon-reload; then
-    run 'Автозапуск Zomboid включён (без запуска сейчас)' systemctl enable zomboid.service || true
+    run 'Автозапуск тестового сервера отключён' systemctl disable zomboid.service || true
     run 'Проверка unit-файла' systemd-analyze verify /etc/systemd/system/zomboid.service || true
 else
     skip 'Включение автозапуска Zomboid: ошибка daemon-reload'
@@ -348,6 +371,7 @@ if [[ -f "$SERVER_DIR/steamapps/appmanifest_380870.acf" ]]; then
         "$SERVER_DIR/steamapps/appmanifest_380870.acf"
 fi
 printf 'Профиль запуска: servertest; каталог данных: /home/zomboid/Zomboid\n'
-printf 'Запуск:  systemctl start zomboid\n'
+printf 'Запуск мира: sudo pz-start --name ivent\n'
+printf 'Тестовый сервер: systemctl start zomboid\n'
 printf 'Логи:    journalctl -u zomboid -f   (ждите строку "SERVER STARTED")\n'
 printf 'Пароль админа: %s\n' "$ENV_FILE"

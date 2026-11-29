@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
+import json
 import os
 import pwd
 import re
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -168,7 +171,10 @@ def collect(name: str) -> list[tuple[Path, str]]:
         require(directory.is_dir() and not directory.is_symlink(), f'Не найден каталог: {directory}')
     require(world.is_dir() and not world.is_symlink(), f'Не найден мир: {world}')
 
-    configs = sorted(p for p in config_dir.iterdir() if p.name.startswith((name + '.', name + '_')))
+    known = [p.stem for p in config_dir.glob('*.ini') if p.stem != name and len(p.stem) > len(name)]
+    configs = sorted(p for p in config_dir.iterdir()
+                     if p.name.startswith((name + '.', name + '_'))
+                     and not any(p.name.startswith((other + '.', other + '_')) for other in known))
     require(any(p.name == name + '.ini' for p in configs), f'Не найден Server/{name}.ini')
     members: list[tuple[Path, str]] = []
     for p in configs:
@@ -188,7 +194,8 @@ def collect(name: str) -> list[tuple[Path, str]]:
     save_folders = [world]
     if player.exists() or player.is_symlink():
         require(player.is_dir() and not player.is_symlink(), f'Недопустимая папка игроков: {player}')
-        save_folders.append(player)
+        if any(player.iterdir()):
+            save_folders.append(player)
     for folder in save_folders:
         members.append((folder, folder.relative_to(DATA).as_posix()))
         for current, dirs, files in os.walk(folder, followlinks=False):
@@ -208,16 +215,26 @@ def collect(name: str) -> list[tuple[Path, str]]:
 
 
 def check_sqlite(path: Path) -> None:
-    try:
-        # The server has already stopped. Read-only mode avoids writing to its database.
-        conn = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=20)
+    # Check a private copy to avoid creating root-owned SQLite sidecars in game data.
+    with tempfile.TemporaryDirectory(prefix='pz-export-db-') as folder:
+        copy = Path(folder) / path.name
+        shutil.copyfile(path, copy)
+        for suffix in ('-wal', '-shm', '-journal'):
+            source = path.with_name(path.name + suffix)
+            if source.exists():
+                safe_file(source)
+                shutil.copyfile(source, copy.with_name(copy.name + suffix))
+        with copy.open('rb') as stream:
+            require(stream.read(16) == b'SQLite format 3\x00', f'Неверный заголовок SQLite: {path}')
         try:
-            result = conn.execute('PRAGMA quick_check').fetchall()
-        finally:
-            conn.close()
-        require(result == [('ok',)], f'Повреждена SQLite-база: {path}')
-    except sqlite3.Error as exc:
-        raise ExportError(f'Ошибка SQLite ({path}): {exc}') from exc
+            conn = sqlite3.connect(copy, timeout=20)
+            try:
+                result = conn.execute('PRAGMA quick_check').fetchall()
+            finally:
+                conn.close()
+            require(result == [('ok',)], f'Повреждена SQLite-база: {path}')
+        except sqlite3.Error as exc:
+            raise ExportError(f'Ошибка SQLite ({path}): {exc}') from exc
 
 
 def sha256(path: Path) -> str:
@@ -262,14 +279,15 @@ def export(name: str) -> Path:
     require(DATA.is_dir() and not DATA.is_symlink(), f'Нет каталога данных: {DATA}')
     require(os.access(BACKUPS, os.W_OK | os.X_OK), f'Нет права записи в {BACKUPS}')
 
-    files = collect(name)
     stop_if_running(name)
-    files = collect(name)  # State may have changed during graceful shutdown.
-    check_sqlite(DATA / 'db' / f'{name}.db')
-    player_db = DATA / 'Saves' / 'Multiplayer' / name / 'players.db'
-    if player_db.is_file():
-        check_sqlite(player_db)
-    print('[OK] Базы SQLite проверены')
+    files = collect(name)
+    require(any(arc == f'Server/{name}_SandboxVars.lua' and src.stat().st_size > 0 for src, arc in files),
+            f'Не найден непустой Server/{name}_SandboxVars.lua')
+    require((DATA / 'Server' / f'{name}.ini').stat().st_size > 0, 'Пустой INI')
+    for source, arcname in files:
+        if source.is_file() and (arcname == f'db/{name}.db' or source.name in ('players.db', 'vehicles.db')):
+            check_sqlite(source)
+    print('[OK] Базы SQLite проверены на временных копиях')
 
     stamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
     filename = f'{name}_{stamp}.tar.gz'
@@ -279,6 +297,16 @@ def export(name: str) -> Path:
         serial += 1
     result = BACKUPS / filename
     temp_path: Path | None = None
+    expected = {arcname: (source.stat().st_size, sha256(source))
+                for source, arcname in files if source.is_file()}
+    components = ['configs', 'database', 'world']
+    if any(key.startswith(f'Saves/Multiplayer/{name}_player/') for key in expected):
+        components.append('players')
+    manifest = json.dumps({'format_version': 1, 'server': name, 'mode': 'full',
+                           'components': components,
+                           'files': [{'path': key, 'size': size, 'sha256': digest}
+                                     for key, (size, digest) in sorted(expected.items())]},
+                          ensure_ascii=False, indent=2).encode('utf-8')
 
     try:
         with tempfile.NamedTemporaryFile(prefix=f'.pz-export-{name}-', suffix='.part', dir=BACKUPS,
@@ -287,19 +315,21 @@ def export(name: str) -> Path:
             with tarfile.open(fileobj=temp, mode='w:gz', compresslevel=6) as tar:
                 for source, arcname in files:
                     tar.add(source, arcname=arcname, recursive=False)
+                info = tarfile.TarInfo('manifest.json')
+                info.size = len(manifest)
+                info.mode = 0o644
+                tar.addfile(info, io.BytesIO(manifest))
             temp.flush()
             os.fsync(temp.fileno())
 
-        expected = {arcname: (source.stat().st_size, sha256(source))
-                    for source, arcname in files if source.is_file()}
-        verify_archive(temp_path, expected)
-        print(f'[OK] Проверено файлов: {len(expected)} (SHA-256 + gzip)')
+        verify_archive(temp_path, {**expected, 'manifest.json': (len(manifest), hashlib.sha256(manifest).hexdigest())})
+        print(f'[OK] Проверено файлов: {len(expected)} (SHA-256 + gzip + manifest.json)')
 
         owner = pwd.getpwnam('zomboid')
         os.chown(temp_path, owner.pw_uid, owner.pw_gid)
         os.chmod(temp_path, 0o640)
-        set_acl(BACKUPS, 'u:pidor1:r-x,u:pidor2:r-x')
-        set_acl(temp_path, 'u:pidor1:r--,u:pidor2:r--')
+        set_acl(BACKUPS, 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx')
+        set_acl(temp_path, 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-')
 
         # Publish without overwriting an existing archive, even if the name collides.
         os.link(temp_path, result)

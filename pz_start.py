@@ -106,8 +106,19 @@ def reserved_ports(name: str) -> set[int]:
                 reserved.update(ini_ports(path))
     if PORTS_DIR.is_dir():
         for path in PORTS_DIR.glob('*.json'):
-            if path.stem != name:
-                reserved.update(saved_ports(path.stem) or ())
+            other = path.stem
+            if other == name:
+                continue
+            # Keep reservations for stopped worlds and for launches still booting.
+            # A fully removed world must not permanently reserve ports.
+            data = CONFIGS.parent
+            multiplayer = data / 'Saves' / 'Multiplayer'
+            persistent = (CONFIGS / f'{other}.ini',
+                          data / 'db' / f'{other}.db',
+                          multiplayer / other,
+                          multiplayer / (other + '_player'))
+            if any(p.exists() or p.is_symlink() for p in persistent) or running_world(other) or screen_exists(other):
+                reserved.update(saved_ports(other) or ())
     return reserved
 
 
@@ -260,7 +271,62 @@ def ensure_config_directory() -> None:
     print(f'[OK] Создан каталог {CONFIGS}', flush=True)
 
 
-def start(name: str) -> None:
+def prepare_access(name: str) -> None:
+    # Repair only shared directory entries and the selected world, not other worlds.
+    data = HOME / 'Zomboid'
+    db = data / 'db'
+    multiplayer = data / 'Saves' / 'Multiplayer'
+    shared = (HOME, data, CONFIGS, db, data / 'Saves', multiplayer)
+    access = 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx'
+    inherited = 'd:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx'
+    for directory in shared:
+        require(not directory.is_symlink(), f'Символьная ссылка вместо каталога: {directory}')
+        if not directory.exists():
+            cmd(['install', '-d', '-o', 'zomboid', '-g', 'zomboid', '-m', '0750', str(directory)])
+        require(directory.is_dir(), f'Не каталог: {directory}')
+        cmd(['chown', 'zomboid:zomboid', str(directory)])
+        cmd(['chmod', 'u+rwx', str(directory)])
+        cmd(['setfacl', '-m', access + ',' + inherited, str(directory)])
+    known = [p.stem for p in CONFIGS.glob('*.ini') if p.stem != name and len(p.stem) > len(name)]
+    configs = [p for p in CONFIGS.iterdir()
+               if p.name.startswith((name + '.', name + '_'))
+               and not any(p.name.startswith((other + '.', other + '_')) for other in known)]
+    databases = [p for p in db.glob(name + '.db*')
+                 if p.name in (name + '.db', name + '.db-wal', name + '.db-shm', name + '.db-journal')]
+    log = data / (name + '-startup.log')
+    for path in configs + databases + ([log] if log.exists() or log.is_symlink() else []):
+        require(not path.is_symlink() and path.is_file(), f'Недопустимый файл: {path}')
+        cmd(['chown', 'zomboid:zomboid', str(path)])
+        cmd(['chmod', 'u+rw', str(path)])
+        cmd(['setfacl', '-m', 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-', str(path)])
+        for flag in ('-r', '-w'):
+            require(cmd(['runuser', '-u', 'zomboid', '--', 'test', flag, str(path)], check=False).returncode == 0,
+                    f'zomboid: нет доступа {flag} к {path}')
+    for folder in (multiplayer / name, multiplayer / (name + '_player')):
+        require(not folder.is_symlink(), f'Символьная ссылка вместо сохранения: {folder}')
+        if not folder.exists():
+            continue
+        require(folder.is_dir(), f'Не каталог сохранения: {folder}')
+        invalid = cmd(['find', str(folder), '!', '-type', 'd', '!', '-type', 'f', '-print', '-quit']).stdout.strip()
+        require(not invalid, f'Недопустимый объект сохранения: {invalid}')
+        cmd(['chown', '-R', '-P', 'zomboid:zomboid', str(folder)])
+        cmd(['chmod', '-R', 'u+rwX', str(folder)])
+        cmd(['setfacl', '-R', '-P', '-m', 'u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX', str(folder)])
+        cmd(['find', str(folder), '-type', 'd', '-exec', 'setfacl', '-m', inherited, '{}', '+'])
+        inaccessible = cmd(['runuser', '-u', 'zomboid', '--', 'find', str(folder),
+                            '(', '!', '-readable', '-o', '!', '-writable', '-o',
+                            '(', '-type', 'd', '!', '-executable', ')', ')', '-print', '-quit']).stdout.strip()
+        require(not inaccessible, f'zomboid: нет доступа к сохранению: {inaccessible}')
+    for directory in shared:
+        for flag in ('-r', '-w', '-x'):
+            require(cmd(['runuser', '-u', 'zomboid', '--', 'test', flag, str(directory)], check=False).returncode == 0,
+                    f'zomboid: нет доступа {flag} к {directory}')
+    require(cmd(['runuser', '-u', 'zomboid', '--', 'test', '-x', str(SERVER)], check=False).returncode == 0,
+            f'zomboid: нет права запуска {SERVER}')
+    print('[OK] Восстановлены ACL выбранного мира; доступ пользователя zomboid проверен', flush=True)
+
+
+def start(name: str, requested_port: int | None = None) -> None:
     require(os.geteuid() == 0, 'Запуск: sudo python3 pz_start.py --name NAME')
     require(bool(re.fullmatch(r'[A-Za-z0-9_-]{1,80}', name)), 'Имя: только латиница, цифры, _ и -')
     require(name != 'servertest', 'servertest управляется через zomboid.service; его настройки не меняем')
@@ -277,7 +343,16 @@ def start(name: str) -> None:
         require(not running_world(name), f'Сервер {name} уже запущен')
         require(not screen_exists(name), f'Screen-сессия {name} уже существует')
 
-        pair, reason = select_ports(name)
+        prepare_access(name)
+        if requested_port is not None:
+            port = valid_port(requested_port, '--port')
+            require(port < 65534, 'Нет допустимого второго порта')
+            pair = (port, port + 1)
+            require(not (set(pair) & (reserved_ports(name) | listening_udp_ports())),
+                    f'Порты {pair} заняты или зарезервированы')
+            reason = 'явное назначение'
+        else:
+            pair, reason = select_ports(name)
         print(f'[PORT] {name}: {pair[0]}/udp и {pair[1]}/udp ({reason})', flush=True)
         allow_ufw(pair)
         write_registry(name, pair)
@@ -290,15 +365,17 @@ def start(name: str) -> None:
 
         # The explicit arguments also protect the initial boot before the INI exists.
         command = [
-            'runuser', '-u', 'zomboid', '--', 'screen', '-dmS', name,
+            'runuser', '-u', 'zomboid', '--', 'env', 'HOME=/home/zomboid',
+            'screen', '-L', '-Logfile', str(HOME / 'Zomboid' / f'{name}-startup.log'), '-dmS', name,
             'bash', '-c',
             'cd /home/zomboid/pzserver && exec ./start-server.sh '
             '-servername "$1" -port "$2" -udpport "$3"',
             'pz-start', name, str(pair[0]), str(pair[1]),
         ]
         cmd(command)
-        time.sleep(1)
-        require(screen_exists(name), 'Screen-сессия сразу закрылась; сервер не запустился. Проверь логи Zomboid.')
+        for _ in range(5):
+            time.sleep(1)
+            require(screen_exists(name), f'Screen-сессия закрылась. Лог: {HOME / "Zomboid" / (name + "-startup.log")}')
         print(f'\n[OK] Создана фоновая screen-сессия: {name}', flush=True)
         print(f'Подключиться: sudo -u zomboid screen -r {name}', flush=True)
         print('В фон: Ctrl+A, затем D. Остановка: quit в игровой консоли.', flush=True)
@@ -311,9 +388,10 @@ def start(name: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', required=True, help='Имя мира, например ivent')
+    parser.add_argument('--port', type=int, help='Основной UDP-порт; второй порт +1')
     args = parser.parse_args()
     try:
-        start(args.name)
+        start(args.name, args.port)
     except (StartError, OSError, ValueError) as exc:
         print(f'[ERROR] {exc}', file=sys.stderr)
         return 1
