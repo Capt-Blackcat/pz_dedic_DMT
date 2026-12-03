@@ -8,8 +8,6 @@ Ubuntu/Debian VPS · Windows 10/11
 
 [Краткая инструкция](#краткая-инструкция) · [Подробное описание](#подробное-описание)
 
-> Команды рассчитаны на main после merge. Для тестирования ветки замени refs/heads/main в URL на refs/heads/fix/server-permissions-and-launch и передай --tools-ref fix/server-permissions-and-launch деплою или --ref fix/server-permissions-and-launch установщику.
-
 # Краткая инструкция
 
 ## Деплой VPS
@@ -22,11 +20,16 @@ apt-get update && apt-get install -y curl
 curl -fsSL https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/deploy_zomboid.sh -o "$HOME/deploy_zomboid.sh" && bash "$HOME/deploy_zomboid.sh"
 ```
 
-Проверка результата и смена временных паролей:
+### Проверить результат деплоя
 
 ```bash
 sudo tail -n 60 /root/deploy.log
 ```
+
+### Сменить временный пароль оператора
+
+Замени `user` на имя пользователя.
+
 ```bash
 sudo passwd user
 ```
@@ -49,10 +52,17 @@ sudo pz-tools-update
 
 ## 1. Экспорт мира с Windows
 
-Останови локальный сервер. Выполни в PowerShell:
+Закрой игру и останови локальный сервер.
+
+### Скачать скрипт (PowerShell)
 
 ```powershell
 Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/Capt-Blackcat/pz_dedic_DMT/refs/heads/main/pz_export_local.ps1" -OutFile "$env:USERPROFILE\pz_export_local.ps1"
+```
+
+### Экспортировать мир (PowerShell)
+
+```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\pz_export_local.ps1" -Name event -Output "$env:USERPROFILE"
 ```
 
@@ -87,13 +97,25 @@ sudo pz-import --name event
 | --require-manifest | Требовать манифест с исходными SHA-256 |
 | --replace-saves | Полная замена предоставленных папок сохранений |
 
-По умолчанию файлы объединяются. Для строгой проверки полного архива:
+По умолчанию файлы объединяются.
+
+### Проверить полный архив без импорта
 
 ```bash
 sudo pz-import --name event --require-full --require-manifest --verify-only
 ```
 
-Убери --verify-only для импорта. Добавь --replace-saves, если старые файлы мира не нужны.
+### Импортировать полный архив с проверкой манифеста
+
+```bash
+sudo pz-import --name event --require-full --require-manifest
+```
+
+### Импортировать с полной заменой предоставленных папок сохранений
+
+```bash
+sudo pz-import --name event --require-full --require-manifest --replace-saves
+```
 
 **Важно:** после успешного импорта входящий архив удаляется. Бэкапы сохраняются в /home/zomboid/backup/.
 
@@ -118,6 +140,8 @@ sudo curl -fL https://github.com/zed-0xff/ZombieBuddy/releases/download/v2.3.4/Z
 
 </details>
 
+### Запустить сервер в фоне
+
 ```bash
 sudo pz-start --name event
 ```
@@ -129,23 +153,71 @@ sudo pz-start --name event
 
 Без --port используется сохранённая свободная пара, допустимые порты из INI или первая свободная пара 16271/16272, 16281/16282, 16291/16292 и далее. 16261/16262 зарезервированы для servertest. Остановленные миры сохраняют резерв; полностью удалённые миры освобождают порты автоматически.
 
-### Консоль и логи
+### Подключиться к действующей консоли
 
 ```bash
 sudo -u zomboid screen -r event
+```
+
+Дождись сообщения `SERVER STARTED`: сервер готов к подключению игроков.
+
+### Увести сервер в фон (без остановки)
+
+Внутри Screen нажми:
+
+```text
+Ctrl + A, затем D
+```
+
+После этого можно закрыть SSH-сессию.
+
+### Посмотреть список активных Screen-сессий
+
+```bash
 sudo -u zomboid screen -ls
+```
+
+### Подключиться к уже занятой консоли
+
+```bash
+sudo -u zomboid screen -d -r event
+```
+
+Отсоединяет предыдущий терминал, не останавливая сервер.
+
+### Посмотреть лог запуска
+
+```bash
 sudo tail -f /home/zomboid/Zomboid/event-startup.log
 ```
 
-- Ctrl+A, затем D — отсоединиться от консоли.
-- quit в игровой консоли — штатная остановка.
-- SERVER STARTED — сервер готов.
+Ctrl+C — выйти из просмотра лога, не останавливая сервер.
 
-### Тестовый сервер servertest
+### Остановить сервер
+
+Подключись к действующей игровой консоли и введи:
+
+```text
+quit
+```
+
+## 5. Тестовый сервер servertest
+
+### Запустить
 
 ```bash
 sudo systemctl start zomboid
+```
+
+### Посмотреть логи
+
+```bash
 sudo journalctl -u zomboid -f
+```
+
+### Остановить
+
+```bash
 sudo systemctl stop zomboid
 ```
 
@@ -228,11 +300,21 @@ Linux-экспортёр проверяет SQLite на временных ко�
 sudo setfacl -R -P -m u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX /home/zomboid && sudo find /home/zomboid -type d -exec setfacl -m d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx {} +
 ```
 
-Проверка:
+**Проверка чтения SandboxVars:**
 
 ```bash
 sudo -u zomboid test -r /home/zomboid/Zomboid/Server/event_SandboxVars.lua && echo "SandboxVars READ OK"
+```
+
+**Проверка записи в каталог базы:**
+
+```bash
 sudo -u zomboid test -w /home/zomboid/Zomboid/db && echo "DB DIR WRITE OK"
+```
+
+**Просмотр ACL:**
+
+```bash
 getfacl /home/zomboid/Zomboid/Server/event_SandboxVars.lua
 ```
 
@@ -242,12 +324,16 @@ getfacl /home/zomboid/Zomboid/Server/event_SandboxVars.lua
 sudo tail -f /root/deploy.log
 ```
 
-Сохранение логов импорта и экспорта (Bash):
+**Импорт с сохранением лога (Bash):**
 
 ```bash
-set -o pipefail
-sudo pz-import --name event 2>&1 | tee "$HOME/pz-import-event.log"
-sudo pz-export --name event 2>&1 | tee "$HOME/pz-export-event.log"
+(set -o pipefail; sudo pz-import --name event 2>&1 | tee "$HOME/pz-import-event.log")
+```
+
+**Экспорт с сохранением лога (Bash):**
+
+```bash
+(set -o pipefail; sudo pz-export --name event 2>&1 | tee "$HOME/pz-export-event.log")
 ```
 
 </details>
@@ -255,10 +341,27 @@ sudo pz-export --name event 2>&1 | tee "$HOME/pz-export-event.log"
 <details>
 <summary>Проверки разработчика</summary>
 
+**Регрессионные тесты:**
+
 ```bash
 python3 -m unittest discover -s tests -v
+```
+
+**Синтаксис деплоя:**
+
+```bash
 bash -n deploy_zomboid.sh
+```
+
+**Синтаксис установщика:**
+
+```bash
 bash -n install_pz_tools.sh
+```
+
+**Компиляция Python:**
+
+```bash
 python3 -m py_compile pz_import.py pz_validation.py pz_export.py pz_start.py
 ```
 
