@@ -42,7 +42,8 @@ def require(condition: bool, message: str) -> None:
 
 def cmd(args: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
     try:
-        proc = subprocess.run(args, text=True, capture_output=True, check=False)
+        # runuser must not inherit an operator's private working directory.
+        proc = subprocess.run(args, text=True, capture_output=True, check=False, cwd='/')
     except OSError as exc:
         raise StartError(f'Не удалось выполнить {args[0]}: {exc}') from exc
     if check and proc.returncode:

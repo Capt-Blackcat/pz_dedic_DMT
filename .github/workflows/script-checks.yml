@@ -27,6 +27,8 @@ jobs:
         run: python -m py_compile pz_import.py pz_validation.py pz_export.py pz_start.py
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
+      - name: Test service commands from a private operator directory
+        run: sudo /usr/bin/python3 -m unittest discover -s tests -p test_working_directory.py -v
       - name: Verify shared CLI installation and update
         run: |
           sudo bash install_pz_tools.sh --source "$GITHUB_WORKSPACE"

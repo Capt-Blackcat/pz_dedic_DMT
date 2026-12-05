@@ -41,7 +41,8 @@ def require(condition: bool, message: str) -> None:
 
 
 def command(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(args, text=True, capture_output=True)
+    # Use a directory accessible after switching to the service account.
+    result = subprocess.run(args, text=True, capture_output=True, cwd='/')
     if check and result.returncode:
         raise ExportError(f'{args[0]}: {(result.stderr or result.stdout).strip()}')
     return result

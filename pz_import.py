@@ -74,7 +74,8 @@ def require(condition: bool, message: str) -> None:
 
 
 def run(argv: list[str], *, check: bool = True, capture: bool = True) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(argv, text=True, capture_output=capture)
+    # Use a directory accessible after switching to the service account.
+    result = subprocess.run(argv, text=True, capture_output=capture, cwd='/')
     if check and result.returncode:
         raise ImportFailure(f'Команда {argv[0]} завершилась с кодом {result.returncode}: {(result.stderr or result.stdout or "").strip()}')
     return result
