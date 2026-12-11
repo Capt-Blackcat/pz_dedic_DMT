@@ -247,9 +247,9 @@ def update_ini(name: str, pair: tuple[int, int]) -> bool:
             out.write(updated)
         shutil.copystat(path, tmp_name)
         os.chown(tmp_name, stat.st_uid, stat.st_gid)
+        # Apply ACL before publishing the replacement.
+        cmd(['setfacl', '-m', 'g:sudo:rw-,u:zomboid:rw-', tmp_name])
         os.replace(tmp_name, path)
-        # Preserve operator edit access even when replacing an ACL-enabled file.
-        cmd(['setfacl', '-m', 'u:pidor1:rw-,u:pidor2:rw-', str(path)])
     finally:
         if os.path.exists(tmp_name):
             os.unlink(tmp_name)
@@ -268,7 +268,7 @@ def ensure_config_directory() -> None:
     zomboid = pwd.getpwnam('zomboid')
     os.chown(CONFIGS, zomboid.pw_uid, zomboid.pw_gid)
     cmd(['setfacl', '-m',
-         'u:pidor1:rwx,u:pidor2:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx', str(CONFIGS)])
+         'g:sudo:rwx,d:g:sudo:rwx', str(CONFIGS)])
     print(f'[OK] Создан каталог {CONFIGS}', flush=True)
 
 
@@ -278,8 +278,8 @@ def prepare_access(name: str) -> None:
     db = data / 'db'
     multiplayer = data / 'Saves' / 'Multiplayer'
     shared = (HOME, data, CONFIGS, db, data / 'Saves', multiplayer)
-    access = 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx'
-    inherited = 'd:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx'
+    access = 'g:sudo:rwx,u:zomboid:rwx'
+    inherited = 'd:g:sudo:rwx,d:u:zomboid:rwx'
     for directory in shared:
         require(not directory.is_symlink(), f'Символьная ссылка вместо каталога: {directory}')
         if not directory.exists():
@@ -299,7 +299,7 @@ def prepare_access(name: str) -> None:
         require(not path.is_symlink() and path.is_file(), f'Недопустимый файл: {path}')
         cmd(['chown', 'zomboid:zomboid', str(path)])
         cmd(['chmod', 'u+rw', str(path)])
-        cmd(['setfacl', '-m', 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-', str(path)])
+        cmd(['setfacl', '-m', 'g:sudo:rw-,u:zomboid:rw-', str(path)])
         for flag in ('-r', '-w'):
             require(cmd(['runuser', '-u', 'zomboid', '--', 'test', flag, str(path)], check=False).returncode == 0,
                     f'zomboid: нет доступа {flag} к {path}')
@@ -312,7 +312,7 @@ def prepare_access(name: str) -> None:
         require(not invalid, f'Недопустимый объект сохранения: {invalid}')
         cmd(['chown', '-R', '-P', 'zomboid:zomboid', str(folder)])
         cmd(['chmod', '-R', 'u+rwX', str(folder)])
-        cmd(['setfacl', '-R', '-P', '-m', 'u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX', str(folder)])
+        cmd(['setfacl', '-R', '-P', '-m', 'g:sudo:rwX,u:zomboid:rwX', str(folder)])
         cmd(['find', str(folder), '-type', 'd', '-exec', 'setfacl', '-m', inherited, '{}', '+'])
         inaccessible = cmd(['runuser', '-u', 'zomboid', '--', 'find', str(folder),
                             '(', '!', '-readable', '-o', '!', '-writable', '-o',
@@ -369,7 +369,7 @@ def start(name: str, requested_port: int | None = None) -> None:
             'runuser', '-u', 'zomboid', '--', 'env', 'HOME=/home/zomboid',
             'screen', '-L', '-Logfile', str(HOME / 'Zomboid' / f'{name}-startup.log'), '-dmS', name,
             'bash', '-c',
-            'cd /home/zomboid/pzserver && exec ./start-server.sh '
+            'umask 0002; cd /home/zomboid/pzserver && exec ./start-server.sh '
             '-servername "$1" -port "$2" -udpport "$3"',
             'pz-start', name, str(pair[0]), str(pair[1]),
         ]

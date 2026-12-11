@@ -24,16 +24,21 @@ jobs:
           bash -n deploy_zomboid.sh
           bash -n install_pz_tools.sh
       - name: Compile Python scripts
-        run: python -m py_compile pz_import.py pz_validation.py pz_export.py pz_start.py
+        run: python -m py_compile pz_import.py pz_validation.py pz_export.py pz_start.py pz_permissions.py
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
       - name: Test service commands from a private operator directory
         run: sudo /usr/bin/python3 -m unittest discover -s tests -p test_working_directory.py -v
+      - name: Verify real shared ACL inheritance
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y acl
+          sudo /usr/bin/python3 -m unittest discover -s tests -p test_permissions.py -v
       - name: Verify shared CLI installation and update
         run: |
           sudo bash install_pz_tools.sh --source "$GITHUB_WORKSPACE"
           before=$(readlink -f /opt/pz-tools/current)
-          for tool in pz-start pz-import pz-export; do
+          for tool in pz-start pz-import pz-export pz-permissions; do
             sudo -u nobody "/usr/local/bin/$tool" --help
             sudo "/usr/local/bin/$tool" --help
           done

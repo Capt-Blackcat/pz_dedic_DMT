@@ -181,10 +181,8 @@ run 'Каталоги данных, импорта и бэкапов' install -d
     /home/zomboid/import /home/zomboid/backup || exit 1
 
 repair_acl() {
-    setfacl -R -P -m u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX /home/zomboid &&
-    find /home/zomboid -type d -exec setfacl -m d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx {} +
+    /usr/local/bin/pz-permissions
 }
-run 'Full recursive operator and service ACL' repair_acl || exit 1
 
 # Install management commands before the long SteamCMD download.
 install_shared_tools() {
@@ -200,7 +198,8 @@ install_shared_tools() {
     rm -f -- "$installer"
     return "$rc"
 }
-run 'Установка общих команд pz-start, pz-import, pz-export' install_shared_tools || exit 1
+run 'Установка общих команд PZ' install_shared_tools || exit 1
+run 'Full recursive operator and service ACL' repair_acl || exit 1
 
 if [[ -f /home/zomboid/steamcmd/steamcmd.sh ]]; then
     skip 'SteamCMD уже распакован'
@@ -328,6 +327,7 @@ After=network-online.target
 Type=simple
 User=zomboid
 Group=zomboid
+UMask=0002
 WorkingDirectory=/home/zomboid/pzserver
 Environment=HOME=/home/zomboid
 EnvironmentFile=/etc/zomboid/zomboid.env

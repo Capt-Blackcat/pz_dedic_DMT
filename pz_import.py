@@ -298,7 +298,7 @@ def backup(name: str, paths: list[Path]) -> Path:
     BACKUPS.mkdir(parents=True, exist_ok=True)
     os.chmod(BACKUPS, 0o750)
     run(['chown', 'zomboid:zomboid', str(BACKUPS)])
-    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx', str(BACKUPS)])
+    run(['setfacl', '-m', 'g:sudo:rwx,u:zomboid:rwx,d:g:sudo:rwx,d:u:zomboid:rwx', str(BACKUPS)])
     stamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
     out = BACKUPS / f'{name}_{stamp}.tar.gz'
     suffix = 2
@@ -315,7 +315,7 @@ def backup(name: str, paths: list[Path]) -> Path:
         require(len(tar.getmembers()) > 0, 'Создан пустой архив резервной копии')
     run(['chown', 'zomboid:zomboid', str(out)])
     os.chmod(out, 0o640)
-    run(['setfacl', '-m', 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-', str(out)])
+    run(['setfacl', '-m', 'g:sudo:rw-,u:zomboid:rw-', str(out)])
     return out
 
 
@@ -347,18 +347,18 @@ def permissions(name: str, paths: list[Path] | None = None) -> None:
         run(['chown', '-R', 'zomboid:zomboid', str(p)])
         run(['chmod', '-R', 'u+rwX', str(p)])
         if p.is_dir():
-            run(['setfacl', '-R', '-m', 'u:pidor1:rwX,u:pidor2:rwX,u:zomboid:rwX,m::rwx', str(p)])
-            run(['find', str(p), '-type', 'd', '-exec', 'setfacl', '-m', 'd:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx,d:m::rwx', '{}', '+'])
+            run(['setfacl', '-R', '-m', 'g:sudo:rwX,u:zomboid:rwX,m::rwx', str(p)])
+            run(['find', str(p), '-type', 'd', '-exec', 'setfacl', '-m', 'd:g:sudo:rwx,d:u:zomboid:rwx,d:m::rwx', '{}', '+'])
         else:
-            run(['setfacl', '-m', 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-,m::rw-', str(p)])
+            run(['setfacl', '-m', 'g:sudo:rw-,u:zomboid:rw-,m::rw-', str(p)])
     for directory in (DATA / 'Server', DATA / 'db', DATA / 'Saves', DATA / 'Saves' / 'Multiplayer'):
         if directory.is_dir():
             run(['chown', 'zomboid:zomboid', str(directory)])
             run(['chmod', 'u+rwx', str(directory)])
-            run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,m::rwx', str(directory)])
-            run(['setfacl', '-m', 'd:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx,d:m::rwx', str(directory)])
-    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx', str(HOME)])
-    run(['setfacl', '-m', 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx', str(DATA)])
+            run(['setfacl', '-m', 'g:sudo:rwx,u:zomboid:rwx,m::rwx', str(directory)])
+            run(['setfacl', '-m', 'd:g:sudo:rwx,d:u:zomboid:rwx,d:m::rwx', str(directory)])
+    run(['setfacl', '-m', 'g:sudo:rwx,u:zomboid:rwx,d:g:sudo:rwx,d:u:zomboid:rwx', str(HOME)])
+    run(['setfacl', '-m', 'g:sudo:rwx,u:zomboid:rwx,d:g:sudo:rwx,d:u:zomboid:rwx', str(DATA)])
 
 
 def read_cmdline(pid: int) -> list[str]:

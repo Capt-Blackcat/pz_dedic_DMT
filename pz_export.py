@@ -329,8 +329,8 @@ def export(name: str) -> Path:
         owner = pwd.getpwnam('zomboid')
         os.chown(temp_path, owner.pw_uid, owner.pw_gid)
         os.chmod(temp_path, 0o640)
-        set_acl(BACKUPS, 'u:pidor1:rwx,u:pidor2:rwx,u:zomboid:rwx,d:u:pidor1:rwx,d:u:pidor2:rwx,d:u:zomboid:rwx')
-        set_acl(temp_path, 'u:pidor1:rw-,u:pidor2:rw-,u:zomboid:rw-')
+        set_acl(BACKUPS, 'g:sudo:rwx,u:zomboid:rwx,d:g:sudo:rwx,d:u:zomboid:rwx')
+        set_acl(temp_path, 'g:sudo:rw-,u:zomboid:rw-')
 
         # Publish without overwriting an existing archive, even if the name collides.
         os.link(temp_path, result)

@@ -38,7 +38,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-files=(pz_import.py pz_export.py pz_start.py pz_validation.py install_pz_tools.sh)
+files=(pz_import.py pz_export.py pz_start.py pz_validation.py pz_permissions.py install_pz_tools.sh)
 if [[ -n "$SOURCE" ]]; then
     for file in "${files[@]}"; do
         install -o root -g root -m 0644 "$SOURCE/$file" "$stage/$file"
@@ -66,7 +66,7 @@ fi
 # Validate before publishing. An interrupted/failed download leaves the old release active.
 python3 -m py_compile "$stage"/pz_*.py
 bash -n "$stage/install_pz_tools.sh"
-for file in pz_import.py pz_export.py pz_start.py; do
+for file in pz_import.py pz_export.py pz_start.py pz_permissions.py; do
     /usr/bin/python3 -E -s "$stage/$file" --help >/dev/null
 done
 rm -rf -- "$stage/__pycache__"
@@ -78,7 +78,7 @@ stage=''
 
 # Wrappers use an absolute release path for one invocation, including Python imports.
 # Do not search the user's home or PYTHONPATH for privileged code.
-for entry in start import export; do
+for entry in start import export permissions; do
     cat > "$links/pz-$entry" <<EOF
 #!/bin/sh
 set -eu
@@ -97,4 +97,4 @@ install -o root -g root -m 0755 "$links/pz-tools-update" "$BIN/pz-tools-update"
 ln -s "$release" "$links/current"
 mv -Tf -- "$links/current" "$ROOT/current"
 printf '[OK] PZ tools installed: %s\n' "$revision"
-printf '[OK] Commands: pz-start, pz-import, pz-export, pz-tools-update\n'
+printf '[OK] Commands: pz-start, pz-import, pz-export, pz-permissions, pz-tools-update\n'
